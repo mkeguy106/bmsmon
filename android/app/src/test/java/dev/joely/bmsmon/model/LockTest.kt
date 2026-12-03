@@ -2,6 +2,8 @@ package dev.joely.bmsmon.model
 
 import android.hardware.biometrics.BiometricPrompt
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import java.io.File
 import org.junit.Test
 
 class LockTest {
@@ -36,5 +38,12 @@ class LockTest {
             authErrorOutcome(BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT, "Too many attempts"),
         )
         assertEquals(AuthOutcome.StayLocked("error 1"), authErrorOutcome(BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE, null))
+    }
+
+    /** Without it the prompt never shows (SecurityException; seen on the device 2026-12-03). */
+    @Test fun manifestDeclaresUseBiometric() {
+        val manifest = listOf("src/main/AndroidManifest.xml", "app/src/main/AndroidManifest.xml")
+            .map(::File).first { it.isFile }.readText()
+        assertTrue(manifest.contains("android.permission.USE_BIOMETRIC"))
     }
 }

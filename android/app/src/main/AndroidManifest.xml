@@ -50,6 +50,8 @@
          and the joined network, and join a saved network (device-owner exempt). Install-time. -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <!-- Leaving locked mode can ask for the phone's unlock (ui/UnlockAuth.kt). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <!-- Backups (SEC-7): allowBackup stays true so device-to-device migration keeps the user's
          telemetry history + settings, but the rules files exclude the GPS-tagged bms.db and the
