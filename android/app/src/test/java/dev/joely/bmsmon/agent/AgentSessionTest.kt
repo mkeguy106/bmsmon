@@ -24,6 +24,8 @@ class AgentSessionTest {
 
     @Test fun endParses() = assertEquals(AgentOp.End, parseAgentOp("end", null))
 
+    @Test fun lockOffParses() = assertEquals(AgentOp.LockOff, parseAgentOp("lock-off", null))
+
     @Test fun releaseOwnerParses() =
         assertEquals(AgentOp.ReleaseOwner, parseAgentOp("release-owner", null))
 

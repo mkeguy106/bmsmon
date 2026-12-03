@@ -28,6 +28,8 @@ import dev.joely.bmsmon.wifi.parseWifiOp
  * remove a device owner from a non-testOnly app, and Settings cannot either, so without this only
  * a factory reset could. Behind the same DUMP guard, so only adb can do it.
  *
+ * `--es op lock-off` turns locked mode off (the way out if the phone-unlock prompt cannot run).
+ *
  * `--es op wifi-roles|wifi-join|wifi-status` drive the Wi-Fi keeper ([handleWifi]).
  */
 class AgentSessionReceiver : BroadcastReceiver() {
@@ -59,6 +61,21 @@ class AgentSessionReceiver : BroadcastReceiver() {
                     Log.i(TAG, "device owner released")
                 } else {
                     Log.w(TAG, "release-owner ignored: not the device owner")
+                }
+            }
+            AgentOp.LockOff -> {
+                val settings = (context.applicationContext as BmsApp).settings
+                val pending = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        settings.setLocked(false)
+                        LockRequests.requestOff()
+                        Log.i(TAG, "locked mode off")
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "lock-off failed", t)
+                    } finally {
+                        pending.finish()
+                    }
                 }
             }
             null -> Log.w(TAG, "ignored: unknown op")

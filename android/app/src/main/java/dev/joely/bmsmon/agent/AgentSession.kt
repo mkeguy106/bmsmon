@@ -22,6 +22,19 @@ sealed interface AgentOp {
 
     /** Give up device ownership (the undo for `dpm set-device-owner`); see [AgentSessionReceiver]. */
     data object ReleaseOwner : AgentOp
+
+    /** Turn locked mode off: the way out when the phone-unlock prompt cannot run. */
+    data object LockOff : AgentOp
+}
+
+/**
+ * `op lock-off` reaches a running app here (the ViewModel collects it); the receiver also persists
+ * `locked = false`, so an app that is not running starts unlocked.
+ */
+object LockRequests {
+    private val _off = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val off: kotlinx.coroutines.flow.SharedFlow<Unit> = _off
+    fun requestOff() { _off.tryEmit(Unit) }
 }
 
 /** `start` with missing or < 1 minutes means [AGENT_DEFAULT_MIN]; more than [AGENT_MAX_MIN] clamps. Anything else is ignored (null). */
@@ -34,6 +47,7 @@ fun parseAgentOp(op: String?, minutes: Int?): AgentOp? = when (op) {
     )
     "end" -> AgentOp.End
     "release-owner" -> AgentOp.ReleaseOwner
+    "lock-off" -> AgentOp.LockOff
     else -> null
 }
 
