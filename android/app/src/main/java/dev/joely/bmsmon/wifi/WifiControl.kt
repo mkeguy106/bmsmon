@@ -9,8 +9,11 @@ import android.net.wifi.WifiManager
 import android.os.SystemClock
 import dev.joely.bmsmon.model.SeenAp
 
-/** What the phone's Wi-Fi is doing: the joined network ([ssid], [rssi]) or none, and whether Android is mid-join. */
-data class WifiNow(val ssid: String?, val rssi: Int?, val connecting: Boolean)
+/**
+ * What the phone's Wi-Fi is doing: [associated] to a network (whose [ssid] can still be null when
+ * Android hides it, e.g. with Location off), its [rssi], and whether Android is mid-join.
+ */
+data class WifiNow(val ssid: String?, val rssi: Int?, val connecting: Boolean, val associated: Boolean)
 
 enum class JoinResult { REQUESTED, REFUSED, NOT_SAVED }
 
@@ -33,15 +36,15 @@ class WifiControl(context: Context) {
     fun isDeviceOwner(): Boolean = runCatching { dpm?.isDeviceOwnerApp(app.packageName) == true }.getOrDefault(false)
 
     fun current(): WifiNow = runCatching {
-        val info = wifi?.connectionInfo ?: return@runCatching WifiNow(null, null, false)
+        val info = wifi?.connectionInfo ?: return@runCatching WifiNow(null, null, false, false)
         val state = info.supplicantState
         if (state == SupplicantState.COMPLETED) {
             val ssid = unquoteSsid(info.ssid)
-            WifiNow(ssid, if (ssid != null) info.rssi else null, false)
+            WifiNow(ssid, if (ssid != null) info.rssi else null, connecting = false, associated = true)
         } else {
-            WifiNow(null, null, state in CONNECTING)
+            WifiNow(null, null, connecting = state in CONNECTING, associated = false)
         }
-    }.getOrDefault(WifiNow(null, null, false))
+    }.getOrDefault(WifiNow(null, null, connecting = false, associated = false))
 
     fun scanResults(): List<SeenAp> = runCatching {
         val now = SystemClock.elapsedRealtime()

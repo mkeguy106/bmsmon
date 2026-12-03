@@ -13,6 +13,7 @@ import dev.joely.bmsmon.model.WifiObs
 import dev.joely.bmsmon.model.bestRssi
 import dev.joely.bmsmon.model.wifiStep
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,7 +35,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 class WifiKeeper(context: Context, private val settings: SettingsStore) {
     private val wifi = WifiControl(context)
     private val started = AtomicBoolean(false)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // The handler is a backstop: an exception escaping a keeper coroutine must never take the
+    // process, and with it the battery monitoring, down.
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default +
+            CoroutineExceptionHandler { _, t -> Log.e(TAG, "keeper coroutine failed; keeper stopped", t) },
+    )
     private val tickFailures = FailureLogThrottle()
     private val scanRefusals = FailureLogThrottle(SCAN_REFUSAL_LOG_MS)
 
@@ -48,7 +54,7 @@ class WifiKeeper(context: Context, private val settings: SettingsStore) {
                 return@launch
             }
             launch {
-                settings.wifiRoles.collect {
+                settings.wifiRoles.logErrors { Log.e(TAG, "roles read failed; keeping the last roles", it) }.collect {
                     roles = it
                     Log.i(TAG, if (it == null) "roles not set: keeper idle" else "roles: condo=${it.condo} hotspot=${it.hotspot}")
                 }
@@ -61,10 +67,7 @@ class WifiKeeper(context: Context, private val settings: SettingsStore) {
                 try {
                     val r = roles ?: continue
                     val cur = wifi.current()
-                    val on = when (val role = r.roleOf(cur.ssid)) {
-                        null -> if (cur.ssid == null) OnNet.None else OnNet.Other
-                        else -> OnNet.Known(role)
-                    }
+                    val on = onNetOf(cur, r)
                     val seen = wifi.scanResults()
                     val obs = WifiObs(on, cur.rssi, cur.connecting, bestRssi(seen, r.condo), bestRssi(seen, r.hotspot))
                     val before = state.on
@@ -78,7 +81,8 @@ class WifiKeeper(context: Context, private val settings: SettingsStore) {
                         } else {
                             val down = downAtMs?.let { " after ${(now - it) / 1000} s" } ?: ""
                             downAtMs = null
-                            Log.i(TAG, "on ${name(on)}$down, rssi ${cur.rssi}, validated=${wifi.validated()}")
+                            val which = if (on == OnNet.Other) " (${cur.ssid ?: "name hidden by Android: Location off?"})" else ""
+                            Log.i(TAG, "on ${name(on)}$which$down, rssi ${cur.rssi}, validated=${wifi.validated()}")
                         }
                     }
                     if (step.scan && !wifi.startScan()) {

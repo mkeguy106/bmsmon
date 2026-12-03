@@ -839,7 +839,11 @@ is on (the monitoring wakelock keeps the tick alive with the screen dark).
   `startScan()` are refused to ordinary apps targeting Android 10+, but not to the device owner.
   Verified on Android 17, 2026-12-02: `connectToUserSelectNetwork … package dev.joely.bmsmon,
   isUserSelected = false` (so no lasting "user connect choice"), and every saved network stays
-  enabled despite `disableOthers=true`. Releasing device ownership turns the keeper off.
+  enabled despite `disableOthers=true`. Ownership is checked when the app starts, so after
+  `release-owner` the keeper stops at the next app start (until then its joins are refused).
+- **Joined with the name hidden** (Android withholds the SSID without location access, e.g.
+  Location switched off) counts as "another network", so the keeper leaves the phone alone rather
+  than "rejoining" a phone that is already connected; the log says `name hidden by Android`.
 - **Never** toggles a radio, never disconnects; a switch is a join only.
 - **Setup (done 2026-12-02):** the network names live only on the phone, never in this public repo:
   `adb shell "am broadcast -n dev.joely.bmsmon/.agent.AgentSessionReceiver --es op wifi-roles --es condo '<condo-ssid>' --es hotspot \"<hotspot-ssid>\""`

@@ -21,7 +21,8 @@ The keeper (CLAUDE.md, "Wi-Fi keeper") is bench-verified only. On the next outin
 | 2 | Garage edge | Condo → hotspot by the weak rule (`join HOTSPOT … rssi -7x/-8x`), and a door unlock works there. |
 | 3 | Coming home | Hotspot → condo after 30 s of good condo signal. |
 | 4 | Bluetooth | Pack links and door-scan's beacon packet rate (`auto-*.csv`) no worse than before. |
-| 5 | Retire the Termux watcher | After 1–4: delete `~/.termux/boot/wifi-switch.off`, `~/.wifi-switch-loop.sh` and `~/.wifi-creds` on the phone, drop it from pixel-agent (`termux/`, `bash_profile`, CLAUDE.md). |
+| 5 | RSSI with the screen off | Unplugged with the screen asleep, the keeper's logged `rssi` still changes as the chair moves (AOSP has polled RSSI only while the screen is on; if it freezes, the garage-edge weak rule is blind then). |
+| 6 | Retire the Termux watcher | After 1–5: delete `~/.termux/boot/wifi-switch.off`, `~/.wifi-switch-loop.sh` and `~/.wifi-creds` on the phone, drop it from pixel-agent (`termux/`, `bash_profile`, CLAUDE.md). |
 
 ## Calibration check-in #3 — re-dated 2026-10-16 (slipped from ~2026-09)
 

@@ -1,6 +1,11 @@
 package dev.joely.bmsmon.wifi
 
+import dev.joely.bmsmon.model.OnNet
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -61,5 +66,30 @@ class WifiOpsTest {
         assertNull(roles.roleOf("Net C"))
         assertNull(roles.roleOf(null))
         for (r in WifiRole.entries) assertEquals(r, roles.roleOf(roles.ssidFor(r)))
+    }
+
+    private val roles = WifiRoles(condo = "Net A", hotspot = "Net B")
+
+    @Test fun joinedNetworksMapToTheirRole() {
+        assertEquals(OnNet.Known(WifiRole.CONDO), onNetOf(WifiNow("Net A", -50, false, associated = true), roles))
+        assertEquals(OnNet.Known(WifiRole.HOTSPOT), onNetOf(WifiNow("Net B", -50, false, associated = true), roles))
+        assertEquals(OnNet.Other, onNetOf(WifiNow("Cafe", -50, false, associated = true), roles))
+    }
+
+    /** Android hides the SSID without location access: still joined, so the keeper must leave it alone. */
+    @Test fun joinedButNameHiddenIsLeftAlone() =
+        assertEquals(OnNet.Other, onNetOf(WifiNow(null, null, false, associated = true), roles))
+
+    @Test fun notJoinedIsNone() {
+        assertEquals(OnNet.None, onNetOf(WifiNow(null, null, false, associated = false), roles))
+        assertEquals(OnNet.None, onNetOf(WifiNow(null, null, true, associated = false), roles))
+    }
+
+    /** A settings read that throws must end the roles flow, never escape into the keeper's scope. */
+    @Test fun rolesFlowErrorsAreContained() = runBlocking {
+        var caught: Throwable? = null
+        val got = flow { emit(roles); throw IllegalStateException("boom") }.logErrors { caught = it }.toList()
+        assertEquals(listOf(roles), got)
+        assertTrue(caught is IllegalStateException)
     }
 }

@@ -1,5 +1,9 @@
 package dev.joely.bmsmon.wifi
 
+import dev.joely.bmsmon.model.OnNet
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+
 /**
  * The two networks the Wi-Fi keeper moves the phone between (spec:
  * docs/superpowers/specs/2026-12-02-wifi-keeper-design.md). Which saved SSID plays which role is
@@ -65,3 +69,16 @@ fun unquoteSsid(raw: String?): String? {
     val s = if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) raw.substring(1, raw.length - 1) else raw
     return s.ifEmpty { null }
 }
+
+/**
+ * Which network the phone is on, for the keeper. Joined with the name hidden (Android withholds
+ * the SSID without location access) is [OnNet.Other], never [OnNet.None]: the keeper must not
+ * "rejoin" a phone that is already connected, which would knock it off a working network.
+ */
+fun onNetOf(now: WifiNow, roles: WifiRoles): OnNet = when {
+    !now.associated -> OnNet.None
+    else -> roles.roleOf(now.ssid)?.let { OnNet.Known(it) } ?: OnNet.Other
+}
+
+/** Ends the flow on an error, reporting it, instead of letting it escape into the collector's scope. */
+fun <T> Flow<T>.logErrors(onError: (Throwable) -> Unit): Flow<T> = catch { onError(it) }
