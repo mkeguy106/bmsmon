@@ -46,6 +46,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Network access for telemetry upload. Install-time. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Wi-Fi keeper (docs/superpowers/specs/2026-12-02-wifi-keeper-design.md): read scan results
+         and the joined network, and join a saved network (device-owner exempt). Install-time. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
 
     <!-- Backups (SEC-7): allowBackup stays true so device-to-device migration keeps the user's
          telemetry history + settings, but the rules files exclude the GPS-tagged bms.db and the
