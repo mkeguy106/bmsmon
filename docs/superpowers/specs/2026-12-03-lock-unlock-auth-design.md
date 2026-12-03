@@ -1,6 +1,6 @@
 # Leaving lock mode asks for the phone's unlock
 
-Date: 2026-12-03. Status: approved by the owner 2026-12-03 (short design).
+Date: 2026-12-03. Status: approved by the owner 2026-12-03 (short design); built and verified on device 2026-12-03.
 
 ## Why
 

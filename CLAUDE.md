@@ -819,6 +819,25 @@ inside bmsmon. `setLockTaskFeatures` keeps status-bar info, the power menu and t
   for the owner's fingerprint/PIN on the real screen), run the command, then the owner signs back in.
 - A device-owner app cannot be uninstalled, which matches the never-uninstall rule.
 
+**Leaving locked mode can require the phone's unlock (2026-12-03; spec
+`docs/superpowers/specs/2026-12-03-lock-unlock-auth-design.md`).** Settings › Lock screen ›
+"Require phone unlock" (`lock_require_auth`, default off). With it on, the 1.5 s hold on the lock
+icon while locked shows Android's own `BiometricPrompt` (fingerprint or the phone PIN,
+`BIOMETRIC_STRONG | DEVICE_CREDENTIAL`, `ui/UnlockAuth.kt`) and only success turns locked mode off.
+Pure rules in `model/Lock.kt` (`lockToggleStep`, `authErrorOutcome`).
+- Locking never asks. Alert ACKNOWLEDGE, agent sessions (`op start`) and RE-PIN NOW are unaffected.
+- Cancel/Back stays locked quietly; any other prompt error stays locked with a toast saying why.
+- No screen lock on the phone (removed after the setting was turned on), or Android < 11: the hold
+  unlocks as before, so the setting can never strand the owner. The row says so.
+- **Needs `USE_BIOMETRIC`** in the manifest; without it the prompt throws a SecurityException and
+  never shows (the first on-device try, 2026-12-03). `LockTest.manifestDeclaresUseBiometric`.
+- **Recovery:** an agent session lifts the pin but leaves locked mode on, so if the prompt ever
+  cannot run: `adb shell am broadcast -n dev.joely.bmsmon/.agent.AgentSessionReceiver --es op
+  lock-off` (persists `locked = false` and reaches the running app through `LockRequests`).
+- Verified on device 2026-12-03 (Android 17, device owner, `LOCKED`): the prompt appears over the
+  pinned app (`mCurrentFocus=BiometricPrompt`, screenshots of it are black: it is a secure window),
+  Back leaves `LOCKED`, `op lock-off` unpins. The success path needs the owner's PIN or finger.
+
 **Wi-Fi keeper (2026-12-02; spec `docs/superpowers/specs/2026-12-02-wifi-keeper-design.md`).** The
 door auto-unlock in `~/pixel-agent/door-scan` clicks ButterflyMX's widget, whose unlock is
 internet-only, and the phone has no cellular, so bmsmon keeps it on one of its two networks: the
@@ -2658,7 +2677,8 @@ same contract from its side ("The other half: ~/bmsmon").
 What pixel-agent relies on bmsmon for:
 - **The agent receiver** (`agent/AgentSessionReceiver.kt`, DUMP-guarded): `op start|end` lifts and
   restores the pin for phonedriver tasks (the `using-the-chair-pixel` and coffee skills, and
-  chair-pixel's Termux setup), and `release-owner`. The op names, extras and the 15/60-minute
+  chair-pixel's Termux setup), `release-owner`, and `lock-off` (the way out when "Require phone
+  unlock" is on and the prompt cannot run). The op names, extras and the 15/60-minute
   defaults are an API; renaming one breaks those skills.
 - **The pin and the re-pin:** device owner, lock-task `LOCKED`, re-pinning on `am start` with no
   prompt. Every pixel-agent task ends with `op end` + `am start` + checking `LOCKED`.
