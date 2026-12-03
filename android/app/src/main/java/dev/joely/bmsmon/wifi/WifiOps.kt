@@ -7,6 +7,21 @@ package dev.joely.bmsmon.wifi
  */
 enum class WifiRole { CONDO, HOTSPOT }
 
+/** Which saved SSID plays which [WifiRole]; stored on the phone only (SettingsStore.wifiRoles). */
+data class WifiRoles(val condo: String, val hotspot: String) {
+    fun ssidFor(role: WifiRole): String = when (role) {
+        WifiRole.CONDO -> condo
+        WifiRole.HOTSPOT -> hotspot
+    }
+
+    fun roleOf(ssid: String?): WifiRole? = when (ssid) {
+        null -> null
+        condo -> WifiRole.CONDO
+        hotspot -> WifiRole.HOTSPOT
+        else -> null
+    }
+}
+
 /** Wi-Fi ops on the DUMP-guarded agent receiver; see [parseWifiOp]. */
 sealed interface WifiOp {
     /** `--es op wifi-roles --es condo <ssid> --es hotspot <ssid>` */

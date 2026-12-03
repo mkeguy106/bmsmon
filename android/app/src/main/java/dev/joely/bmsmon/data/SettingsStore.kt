@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import dev.joely.bmsmon.wifi.WifiRoles
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.joely.bmsmon.model.Band
@@ -170,6 +171,8 @@ class SettingsStore(private val context: Context) {
         val CLOUD_SYNC_ALERTS = booleanPreferencesKey("cloud_sync_alerts")
         val PENDING_TEMP_CONFIG = stringPreferencesKey("pending_temp_config")
         val SERVER_FAULT_SKIPS = longPreferencesKey("server_fault_skips")
+        val WIFI_CONDO_SSID = stringPreferencesKey("wifi_condo_ssid")
+        val WIFI_HOTSPOT_SSID = stringPreferencesKey("wifi_hotspot_ssid")
         val RESYNC_STATE = stringPreferencesKey("resync_state")
         val OUTBOX_EVICTED = longPreferencesKey("outbox_evicted")
     }
@@ -198,6 +201,24 @@ class SettingsStore(private val context: Context) {
         context.dataStore.data.retryOnIoError(onError = ::logReadFailure)
             .map { it[K.SERVER_FAULT_SKIPS] ?: 0L }
             .distinctUntilChanged()
+
+    /**
+     * The Wi-Fi keeper's network roles, null until both are set (over the agent receiver's
+     * `wifi-roles` op). Kept only on the phone: the SSIDs never go into the public repo.
+     */
+    val wifiRoles: Flow<WifiRoles?> =
+        context.dataStore.data.retryOnIoError(onError = ::logReadFailure)
+            .map { p ->
+                val c = p[K.WIFI_CONDO_SSID]
+                val h = p[K.WIFI_HOTSPOT_SSID]
+                if (c != null && h != null) WifiRoles(c, h) else null
+            }
+            .distinctUntilChanged()
+
+    suspend fun setWifiRoles(roles: WifiRoles) = context.dataStore.edit {
+        it[K.WIFI_CONDO_SSID] = roles.condo
+        it[K.WIFI_HOTSPOT_SSID] = roles.hotspot
+    }.let {}
 
     /** Live all-time count of outbox rows evicted at the cap (DATA-19), for the Cloud sync page. */
     val outboxEvicted: Flow<Long> =

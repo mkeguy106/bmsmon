@@ -8,7 +8,13 @@ import android.hardware.display.DisplayManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.Display
+import dev.joely.bmsmon.BmsApp
 import dev.joely.bmsmon.wifi.WifiControl
+import dev.joely.bmsmon.wifi.WifiRoles
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import dev.joely.bmsmon.wifi.WifiOp
 import dev.joely.bmsmon.wifi.parseWifiOp
 
@@ -59,18 +65,40 @@ class AgentSessionReceiver : BroadcastReceiver() {
         }
     }
 
+    /**
+     * Wi-Fi keeper ops. Role reads and writes go through DataStore, so they run off the main thread
+     * under [goAsync]; the receiver is finished in `finally` whatever happens.
+     */
     private fun handleWifi(context: Context, op: WifiOp) {
+        val settings = (context.applicationContext as BmsApp).settings
         val wifi = WifiControl(context)
-        when (op) {
-            is WifiOp.SetRoles -> Log.w(WIFI_TAG, "wifi-roles: not yet supported")
-            is WifiOp.Join -> {
-                val ssid = op.ssid ?: return Log.w(WIFI_TAG, "wifi-join by role: not yet supported").let {}
-                Log.i(WIFI_TAG, "join $ssid: ${wifi.join(ssid)}")
-            }
-            WifiOp.Status -> {
-                val seen = wifi.scanResults().sortedByDescending { it.rssi }.take(5)
-                    .joinToString { "${it.ssid} ${it.rssi} (${it.ageMs / 1000} s)" }
-                Log.i(WIFI_TAG, "status: deviceOwner=${wifi.isDeviceOwner()} now=${wifi.current()} validated=${wifi.validated()} seen=[$seen]")
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                when (op) {
+                    is WifiOp.SetRoles -> {
+                        settings.setWifiRoles(WifiRoles(op.condo, op.hotspot))
+                        Log.i(WIFI_TAG, "roles set: condo=${op.condo} hotspot=${op.hotspot}")
+                    }
+                    is WifiOp.Join -> {
+                        val ssid = op.ssid ?: settings.wifiRoles.first()?.ssidFor(op.role ?: return@launch)
+                        if (ssid == null) Log.w(WIFI_TAG, "join ${op.role}: roles not set")
+                        else Log.i(WIFI_TAG, "join $ssid: ${wifi.join(ssid)}")
+                    }
+                    WifiOp.Status -> {
+                        val seen = wifi.scanResults().sortedByDescending { it.rssi }.take(5)
+                            .joinToString { "${it.ssid} ${it.rssi} (${it.ageMs / 1000} s)" }
+                        Log.i(
+                            WIFI_TAG,
+                            "status: deviceOwner=${wifi.isDeviceOwner()} roles=${settings.wifiRoles.first()} " +
+                                "now=${wifi.current()} validated=${wifi.validated()} seen=[$seen]",
+                        )
+                    }
+                }
+            } catch (t: Throwable) {
+                Log.w(WIFI_TAG, "wifi op $op failed", t)
+            } finally {
+                pending.finish()
             }
         }
     }

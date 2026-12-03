@@ -53,4 +53,13 @@ class WifiOpsTest {
         assertNull(unquoteSsid("\"\""))
         assertNull(unquoteSsid(null))
     }
+
+    @Test fun rolesMapSsidsBothWays() {
+        val roles = WifiRoles(condo = "Net A", hotspot = "Net B")
+        assertEquals(WifiRole.CONDO, roles.roleOf("Net A"))
+        assertEquals(WifiRole.HOTSPOT, roles.roleOf("Net B"))
+        assertNull(roles.roleOf("Net C"))
+        assertNull(roles.roleOf(null))
+        for (r in WifiRole.entries) assertEquals(r, roles.roleOf(roles.ssidFor(r)))
+    }
 }
