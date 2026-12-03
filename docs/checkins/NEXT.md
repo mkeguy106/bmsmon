@@ -10,6 +10,19 @@ ADB reaches the Pixel only on home Wi-Fi; airplane mode stays **ON** with Wi-Fi 
 re-enabled on top; never toggle radios right before an outing; never uninstall `dev.joely.bmsmon`;
 after any install, `am start` the activity — the screen is the product.
 
+## Wi-Fi keeper field checks — due 2026-12-09
+
+The keeper (CLAUDE.md, "Wi-Fi keeper") is bench-verified only. On the next outings, read
+`adb logcat -d -s WifiKeeper` afterwards (raise the buffer first: `adb logcat -b main -G 16M`).
+
+| # | Check | Done when |
+|---|---|---|
+| 1 | Leaving home | Log shows `on hotspot after N s` within the hotspot's bounce window (N well under 90). |
+| 2 | Garage edge | Condo → hotspot by the weak rule (`join HOTSPOT … rssi -7x/-8x`), and a door unlock works there. |
+| 3 | Coming home | Hotspot → condo after 30 s of good condo signal. |
+| 4 | Bluetooth | Pack links and door-scan's beacon packet rate (`auto-*.csv`) no worse than before. |
+| 5 | Retire the Termux watcher | After 1–4: delete `~/.termux/boot/wifi-switch.off`, `~/.wifi-switch-loop.sh` and `~/.wifi-creds` on the phone, drop it from pixel-agent (`termux/`, `bash_profile`, CLAUDE.md). |
+
 ## Calibration check-in #3 — re-dated 2026-10-16 (slipped from ~2026-09)
 
 | # | Item | Done when | Method / basis |

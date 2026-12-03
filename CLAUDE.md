@@ -819,6 +819,45 @@ inside bmsmon. `setLockTaskFeatures` keeps status-bar info, the power menu and t
   for the owner's fingerprint/PIN on the real screen), run the command, then the owner signs back in.
 - A device-owner app cannot be uninstalled, which matches the never-uninstall rule.
 
+**Wi-Fi keeper (2026-12-02; spec `docs/superpowers/specs/2026-12-02-wifi-keeper-design.md`).** The
+door auto-unlock in `~/pixel-agent/door-scan` clicks ButterflyMX's widget, whose unlock is
+internet-only, and the phone has no cellular, so bmsmon keeps it on one of its two networks: the
+condo Wi-Fi (preferred) or the iPhone hotspot. Pure rules in `model/WifiPolicy.kt` (`wifiStep`,
+JVM-tested); `wifi/WifiKeeper.kt` ticks every 3 s from `BmsApp.onCreate`, whether or not monitoring
+is on (the monitoring wakelock keeps the tick alive with the screen dark).
+- **Off Wi-Fi:** join the condo if seen at -75 dBm or better, else the hotspot (blind if nothing is
+  seen), every 10 s for the first 2 min after the drop, then every 60 s. The iPhone stops
+  advertising its hotspot ~90 s after its last client leaves, and the user's Shortcut re-bounces it
+  when the iPhone leaves the condo Wi-Fi, so the first two minutes are the ones that count. No join
+  while Android is mid-association, and none when only a weak condo is seen (that would abort
+  Android's own attempt).
+- **On Wi-Fi:** condo below -78 for 5 s with the hotspot seen → hotspot; on the hotspot, condo at
+  -65 or better for 30 s → condo; at most one switch per 60 s, counted from any network change,
+  Android's own included (Google Wifi refused a phone that kept hopping, 2026-11-27). A third
+  saved network (a café's) is left alone. Joined counts as connected, internet or not.
+- **It rests on device ownership:** `enableNetwork(id, true)`, `getConfiguredNetworks()` and
+  `startScan()` are refused to ordinary apps targeting Android 10+, but not to the device owner.
+  Verified on Android 17, 2026-12-02: `connectToUserSelectNetwork … package dev.joely.bmsmon,
+  isUserSelected = false` (so no lasting "user connect choice"), and every saved network stays
+  enabled despite `disableOthers=true`. Releasing device ownership turns the keeper off.
+- **Never** toggles a radio, never disconnects; a switch is a join only.
+- **Setup (done 2026-12-02):** the network names live only on the phone, never in this public repo:
+  `adb shell "am broadcast -n dev.joely.bmsmon/.agent.AgentSessionReceiver --es op wifi-roles --es condo '<condo-ssid>' --es hotspot \"<hotspot-ssid>\""`
+  (double quotes around a name with an apostrophe). Also `settings put global
+  wifi_scan_throttle_enabled 0` (else Android allows 4 scans per 2 min and a scan returns false)
+  and `cmd wifi set-network-selection-config enabled enabled -a 0` (Android's normal sticky
+  selection; the 2026-11-27 "keep re-picking" setting would switch on its own thresholds).
+- **Ops on the agent receiver:** `wifi-status` (device owner, roles, current network, top 5 scan
+  results), `wifi-join --es role condo|hotspot` or `--es ssid <name>`, `wifi-roles`.
+- **Logs:** tag `WifiKeeper`: every join with its RSSIs, `down (was …)`, `on <network> after N s`.
+  The main logcat ring is 256 KiB by default and rotates in ~2 min; raise it (`adb logcat -b main
+  -G 16M`) before reading an outing's history.
+- **Bench-verified 2026-12-02:** forced off the condo Wi-Fi, the keeper rejoined it 3 s after the
+  drop (back on 6 s after), and the 6 packs in range stayed connected. Field checks are owed
+  (`docs/checkins/NEXT.md`).
+- It replaces the Termux watcher in `~/pixel-agent/termux/wifi-switch-loop.sh`, which drove Wi-Fi
+  through Wireless debugging, and Android turns Wireless debugging off whenever Wi-Fi drops.
+
 **ADB authorization lapses after ~7 days unused.** Android revokes the debug authorization; USB then
 shows "unauthorized" and wireless TLS fails with `CERTIFICATE_UNKNOWN`. Recover with Developer
 options → Wireless debugging → "Pair device with pairing code", then
