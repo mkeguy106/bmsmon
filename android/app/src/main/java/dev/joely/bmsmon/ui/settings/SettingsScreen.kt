@@ -1291,15 +1291,17 @@ private fun ColumnScope.LockScreenContent(
 
     SectionLabel("Unlocking")
     GroupedCard {
-        LockToggleRow("Require phone unlock", state.lockRequireAuth && authAvailable) {
-            if (authAvailable) onSetLockRequireAuth(!state.lockRequireAuth)
+        LockToggleRow("Require phone unlock", state.lockRequireAuth) {
+            if (dev.joely.bmsmon.model.requireAuthToggleEnabled(state.lockRequireAuth, authAvailable)) {
+                onSetLockRequireAuth(!state.lockRequireAuth)
+            }
         }
     }
     Text(
         when {
             !authAvailable && state.lockRequireAuth ->
                 "The phone has no screen lock now, so holding the lock icon unlocks without asking. " +
-                    "Set a screen lock in Android's Settings to turn this back on."
+                    "It asks again once a screen lock is set; tap to turn this off."
             !authAvailable -> "Needs a screen lock (PIN, pattern or password) set in Android's Settings."
             else -> "After holding the lock icon, Android asks for your fingerprint or phone PIN before " +
                 "lock mode turns off. Cancelling keeps it locked; monitoring is never affected."

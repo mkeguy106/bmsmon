@@ -46,4 +46,12 @@ class LockTest {
             .map(::File).first { it.isFile }.readText()
         assertTrue(manifest.contains("android.permission.USE_BIOMETRIC"))
     }
+
+    /** Turning it on needs a screen lock; turning it off never needs anything (spec), so it can't come back on by itself. */
+    @Test fun requireAuthRowCanAlwaysBeTurnedOff() {
+        assertEquals(true, requireAuthToggleEnabled(on = true, authAvailable = false))
+        assertEquals(true, requireAuthToggleEnabled(on = true, authAvailable = true))
+        assertEquals(true, requireAuthToggleEnabled(on = false, authAvailable = true))
+        assertEquals(false, requireAuthToggleEnabled(on = false, authAvailable = false))
+    }
 }

@@ -43,3 +43,6 @@ fun authErrorOutcome(code: Int, message: String?): AuthOutcome = when (code) {
     ERROR_NO_DEVICE_CREDENTIAL -> AuthOutcome.Unlock
     else -> AuthOutcome.StayLocked(message?.takeIf { it.isNotBlank() } ?: "error $code")
 }
+
+/** The settings row: turning it on needs a screen lock to check against; turning it off never needs anything. */
+fun requireAuthToggleEnabled(on: Boolean, authAvailable: Boolean): Boolean = on || authAvailable
