@@ -5,6 +5,7 @@ import dev.joely.bmsmon.cloud.TelemetryReporter
 import dev.joely.bmsmon.data.SettingsStore
 import dev.joely.bmsmon.data.db.BmsDatabase
 import dev.joely.bmsmon.monitor.MonitorEngine
+import dev.joely.bmsmon.wifi.WifiKeeper
 
 /**
  * Holds the process-lifetime [MonitorEngine] so BLE monitoring/logging survive Activity and
@@ -19,4 +20,12 @@ class BmsApp : Application() {
     val db by lazy { BmsDatabase.create(this) }
     val reporter: TelemetryReporter by lazy { TelemetryReporter(applicationContext, db, settings, phonePower = { engine.phonePowerJson() }) }
     val engine: MonitorEngine by lazy { MonitorEngine(applicationContext, db, reporter, settings) }
+
+    /** Keeps the phone on the condo Wi-Fi or the iPhone hotspot (docs/superpowers/specs/2026-12-02-wifi-keeper-design.md). */
+    val wifiKeeper by lazy { WifiKeeper(applicationContext, settings) }
+
+    override fun onCreate() {
+        super.onCreate()
+        wifiKeeper.start()
+    }
 }
