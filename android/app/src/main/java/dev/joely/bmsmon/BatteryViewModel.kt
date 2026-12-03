@@ -209,6 +209,8 @@ data class UiState(
     val lockShowTime: Boolean = true,
     val lockShowWifi: Boolean = true,
     val lockShowBattery: Boolean = true,
+    /** Leaving locked mode asks for the phone's own unlock (spec 2026-12-03-lock-unlock-auth). */
+    val lockRequireAuth: Boolean = false,
     // Settings › Battery saver. Defaults are a user decision: refresh-rate cap and GPS-pause on,
     // dimming OFF — the app's whole purpose is showing pack state clearly at a glance outdoors.
     val lockLowRefresh: Boolean = true,
@@ -560,6 +562,8 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
     private var freshnessJob: Job? = null
 
     init {
+        // `op lock-off` over adb (the way out if the phone-unlock prompt cannot run).
+        viewModelScope.launch { dev.joely.bmsmon.agent.LockRequests.off.collect { setLocked(false) } }
         viewModelScope.launch {
             val p = store.load()
             _state.update { s ->
@@ -607,6 +611,7 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
                     lockShowTime = p.lockShowTime,
                     lockShowWifi = p.lockShowWifi,
                     lockShowBattery = p.lockShowBattery,
+                    lockRequireAuth = p.lockRequireAuth,
                     lockLowRefresh = p.lockLowRefresh,
                     lockDimScreen = p.lockDimScreen,
                     lockDimLevel = p.lockDimLevel,
@@ -1327,6 +1332,11 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
     fun setLocked(enabled: Boolean) {
         _state.update { it.copy(locked = enabled) }
         viewModelScope.launch { store.setLocked(enabled) }
+    }
+
+    fun setLockRequireAuth(on: Boolean) {
+        _state.update { it.copy(lockRequireAuth = on) }
+        viewModelScope.launch { store.setLockRequireAuth(on) }
     }
 
     fun setLockShowTime(on: Boolean) {

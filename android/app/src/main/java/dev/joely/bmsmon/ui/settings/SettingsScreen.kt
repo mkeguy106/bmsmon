@@ -183,7 +183,7 @@ fun SettingsScreen(
             DisplayUnitsContent(state, display.onSetTempFahrenheit, display.onSetKeepScreenOn)
         }
         SettingsPage.Lock -> DetailScaffold("Lock Screen", { page = null }) {
-            LockScreenContent(state, lock.onSetLockShowTime, lock.onSetLockShowWifi, lock.onSetLockShowBattery)
+            LockScreenContent(state, lock.onSetLockShowTime, lock.onSetLockShowWifi, lock.onSetLockShowBattery, lock.onSetLockRequireAuth)
         }
         SettingsPage.BatterySaver -> DetailScaffold("Battery Saver", { page = null }) {
             BatterySaverContent(
@@ -322,7 +322,8 @@ private fun lockValue(state: UiState): String {
         if (state.lockShowWifi) add("Wi-Fi")
         if (state.lockShowBattery) add("Battery")
     }
-    return if (parts.isEmpty()) "Off" else parts.joinToString(" · ")
+    val shown = if (parts.isEmpty()) "Off" else parts.joinToString(" · ")
+    return if (state.lockRequireAuth) "Phone unlock · $shown" else shown
 }
 
 private fun batterySaverValue(state: UiState): String = buildList {
@@ -1283,8 +1284,29 @@ private fun ColumnScope.LockScreenContent(
     onSetLockShowTime: (Boolean) -> Unit,
     onSetLockShowWifi: (Boolean) -> Unit,
     onSetLockShowBattery: (Boolean) -> Unit,
+    onSetLockRequireAuth: (Boolean) -> Unit,
 ) {
     val c = Bm.colors
+    val authAvailable = dev.joely.bmsmon.ui.unlockAuthAvailable(androidx.compose.ui.platform.LocalContext.current)
+
+    SectionLabel("Unlocking")
+    GroupedCard {
+        LockToggleRow("Require phone unlock", state.lockRequireAuth && authAvailable) {
+            if (authAvailable) onSetLockRequireAuth(!state.lockRequireAuth)
+        }
+    }
+    Text(
+        when {
+            !authAvailable && state.lockRequireAuth ->
+                "The phone has no screen lock now, so holding the lock icon unlocks without asking. " +
+                    "Set a screen lock in Android's Settings to turn this back on."
+            !authAvailable -> "Needs a screen lock (PIN, pattern or password) set in Android's Settings."
+            else -> "After holding the lock icon, Android asks for your fingerprint or phone PIN before " +
+                "lock mode turns off. Cancelling keeps it locked; monitoring is never affected."
+        },
+        color = c.text2, fontSize = 12.sp, lineHeight = 17.sp,
+    )
+
     Text(
         "Screen pinning hides Android's status bar while the app is locked. Pick which info to replicate " +
             "at the top.",

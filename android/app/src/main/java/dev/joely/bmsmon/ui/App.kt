@@ -41,6 +41,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
+import dev.joely.bmsmon.model.LockToggle
+import dev.joely.bmsmon.model.lockToggleStep
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -338,7 +341,22 @@ fun App(vm: BatteryViewModel) {
         onSettings = vm::goSettings,
         onHistory = vm::goHistory,
         onToggleMonitoring = onMonitorToggle,
-        onToggleLock = { vm.setLocked(!state.locked) },
+        onToggleLock = {
+            when (lockToggleStep(state.locked, state.lockRequireAuth, unlockAuthAvailable(context))) {
+                LockToggle.LOCK -> vm.setLocked(true)
+                LockToggle.UNLOCK -> vm.setLocked(false)
+                LockToggle.AUTHENTICATE -> {
+                    val a = activity
+                    if (a == null) {
+                        Toast.makeText(context, "Couldn't ask for the phone unlock. Still locked.", Toast.LENGTH_LONG).show()
+                    } else {
+                        requestUnlockAuth(a, onUnlock = { vm.setLocked(false) }, onStay = { why ->
+                            if (why != null) Toast.makeText(context, "Still locked: $why", Toast.LENGTH_LONG).show()
+                        })
+                    }
+                }
+            }
+        },
     )
     val fleetActions = FleetActions(
         onSetSort = vm::setSort,
@@ -400,6 +418,7 @@ fun App(vm: BatteryViewModel) {
         onSetLockShowTime = vm::setLockShowTime,
         onSetLockShowWifi = vm::setLockShowWifi,
         onSetLockShowBattery = vm::setLockShowBattery,
+        onSetLockRequireAuth = vm::setLockRequireAuth,
     )
     val batterySaverActions = BatterySaverActions(
         onSetLockLowRefresh = vm::setLockLowRefresh,

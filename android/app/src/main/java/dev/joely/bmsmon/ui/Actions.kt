@@ -98,6 +98,7 @@ data class LockActions(
     val onSetLockShowTime: (Boolean) -> Unit,
     val onSetLockShowWifi: (Boolean) -> Unit,
     val onSetLockShowBattery: (Boolean) -> Unit,
+    val onSetLockRequireAuth: (Boolean) -> Unit,
 )
 
 /** Settings › Battery saver. */

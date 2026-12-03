@@ -80,6 +80,7 @@ data class Persisted(
     val lockShowTime: Boolean,
     val lockShowWifi: Boolean,
     val lockShowBattery: Boolean,
+    val lockRequireAuth: Boolean,
     val lockLowRefresh: Boolean,
     val lockDimScreen: Boolean,
     val lockDimLevel: Float,
@@ -147,6 +148,7 @@ class SettingsStore(private val context: Context) {
         val LOCK_SHOW_TIME = booleanPreferencesKey("lock_show_time")
         val LOCK_SHOW_WIFI = booleanPreferencesKey("lock_show_wifi")
         val LOCK_SHOW_BATTERY = booleanPreferencesKey("lock_show_battery")
+        val LOCK_REQUIRE_AUTH = booleanPreferencesKey("lock_require_auth")
         val LOCK_LOW_REFRESH = booleanPreferencesKey("lock_low_refresh")
         val LOCK_DIM_SCREEN = booleanPreferencesKey("lock_dim_screen")
         val LOCK_DIM_LEVEL = floatPreferencesKey("lock_dim_level")
@@ -256,6 +258,7 @@ class SettingsStore(private val context: Context) {
             lockShowTime = p[K.LOCK_SHOW_TIME] ?: true,
             lockShowWifi = p[K.LOCK_SHOW_WIFI] ?: true,
             lockShowBattery = p[K.LOCK_SHOW_BATTERY] ?: true,
+            lockRequireAuth = p[K.LOCK_REQUIRE_AUTH] ?: false,
             lockLowRefresh = p[K.LOCK_LOW_REFRESH] ?: true,
             lockDimScreen = p[K.LOCK_DIM_SCREEN] ?: false,
             lockDimLevel = p[K.LOCK_DIM_LEVEL] ?: DEFAULT_DIM_LEVEL,
@@ -316,6 +319,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setLockShowTime(on: Boolean) = context.dataStore.edit { it[K.LOCK_SHOW_TIME] = on }.let {}
     suspend fun setLockShowWifi(on: Boolean) = context.dataStore.edit { it[K.LOCK_SHOW_WIFI] = on }.let {}
     suspend fun setLockShowBattery(on: Boolean) = context.dataStore.edit { it[K.LOCK_SHOW_BATTERY] = on }.let {}
+    suspend fun setLockRequireAuth(on: Boolean) = context.dataStore.edit { it[K.LOCK_REQUIRE_AUTH] = on }.let {}
     suspend fun setLockLowRefresh(on: Boolean) = context.dataStore.edit { it[K.LOCK_LOW_REFRESH] = on }.let {}
     suspend fun setLockDimScreen(on: Boolean) = context.dataStore.edit { it[K.LOCK_DIM_SCREEN] = on }.let {}
     suspend fun setLockDimLevel(level: Float) = context.dataStore.edit { it[K.LOCK_DIM_LEVEL] = level }.let {}

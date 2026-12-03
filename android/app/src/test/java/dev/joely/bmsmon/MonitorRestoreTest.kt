@@ -62,7 +62,7 @@ class MonitorRestoreTest {
         filters = null, filterBaseId = null, lastTelemetry = lastTelemetry,
         tempFahrenheit = tempFahrenheit, roster = roster, appearance = null,
         autoLuxThreshold = null, locked = false, csvImported = false,
-        lockShowTime = true, lockShowWifi = true, lockShowBattery = true,
+        lockShowTime = true, lockShowWifi = true, lockShowBattery = true, lockRequireAuth = false,
         lockLowRefresh = true, lockDimScreen = false, lockDimLevel = DEFAULT_DIM_LEVEL,
         gpsPauseParked = gpsPauseParked,
         disabledAddrs = disabledAddrs, cloudEnabled = cloudEnabled, apiBaseUrl = null,

@@ -464,7 +464,7 @@ class ResyncSendTest {
         criticalThreshold = null, seizeLowToStage = true, keepScreenOn = true, sortKey = null,
         filters = null, filterBaseId = null, lastTelemetry = emptyMap(), tempFahrenheit = true,
         roster = roster, appearance = null, autoLuxThreshold = null, locked = false, csvImported = false,
-        lockShowTime = true, lockShowWifi = true, lockShowBattery = true, lockLowRefresh = true,
+        lockShowTime = true, lockShowWifi = true, lockShowBattery = true, lockRequireAuth = false, lockLowRefresh = true,
         lockDimScreen = false, lockDimLevel = 0.3f, gpsPauseParked = true, disabledAddrs = null,
         cloudEnabled = cloudEnabled, apiBaseUrl = apiBaseUrl, deviceId = deviceId, enrolled = enrolled,
         gpsEnabled = gpsEnabled, importDone = importDone,
