@@ -2648,6 +2648,39 @@ for cross-project reference, not a substitute for this CLAUDE.md's detail.
 Open measurement, verification and decision items live in `docs/checkins/NEXT.md`, each with a due
 date — check it at the start of any calibration or battery-saver work.
 
+## The other half: `~/pixel-agent`
+
+bmsmon and `~/pixel-agent` (private repo, github.com/mkeguy106/pixel-agent) depend on each other
+through the chair Pixel. **A change to any interface below can break the other repo: check both
+before changing one, and commit each change in its own repo.** pixel-agent's CLAUDE.md lists the
+same contract from its side ("The other half: ~/bmsmon").
+
+What pixel-agent relies on bmsmon for:
+- **The agent receiver** (`agent/AgentSessionReceiver.kt`, DUMP-guarded): `op start|end` lifts and
+  restores the pin for phonedriver tasks (the `using-the-chair-pixel` and coffee skills, and
+  chair-pixel's Termux setup), and `release-owner`. The op names, extras and the 15/60-minute
+  defaults are an API; renaming one breaks those skills.
+- **The pin and the re-pin:** device owner, lock-task `LOCKED`, re-pinning on `am start` with no
+  prompt. Every pixel-agent task ends with `op end` + `am start` + checking `LOCKED`.
+- **Wi-Fi** (the "Wi-Fi keeper" section): door-scan's beacon trigger opens doors through
+  ButterflyMX's internet-only widget, so it works only while the keeper holds the phone on the
+  condo Wi-Fi or the hotspot. The keeper replaced pixel-agent's Termux Wi-Fi watcher; never run both.
+- **Never uninstalled, force-stopped or cleared** (it is the device owner and the battery monitor).
+
+What bmsmon relies on pixel-agent for, or shares with it:
+- **adb to the phone:** Wireless debugging only (port 5555 stays closed), kept on by pixel-agent's
+  `adb-keeper` app and published by its Termux loop; connect with
+  `~/pixel-agent/scripts/adb-port.sh connect` (or `ssh` into Termux). Every bmsmon install and
+  on-device check goes through this.
+- **The radio:** door-scan runs an always-on LOW_LATENCY BLE scan for the door beacons beside
+  bmsmon's 8 pack links, and the keeper's Wi-Fi scans share the same combo chip. A change to
+  bmsmon's BLE cadence or the keeper's scan rate can cost door-scan beacon packets, and the reverse.
+- **Termux holds adb shell rights** (its key is paired for Wireless debugging), so anything running
+  there, chair-pixel included, can reach the agent receiver and unpin bmsmon.
+- **Phone-wide settings made from pixel-agent's work** that bmsmon's behaviour sits on: Data Saver
+  on with ButterflyMX whitelisted, `freeze_debounce_timeout` 60000, the deviceidle allowlist
+  (pixel-agent CLAUDE.md, "Door auto-unlock").
+
 ## Related Projects
 
 - [aiobmsble](https://github.com/patman15/aiobmsble) — Python async BLE BMS library (has `redodo_bms.py`)
