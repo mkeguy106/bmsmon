@@ -208,3 +208,18 @@ describe("baseView range params", () => {
     expect(v.packParams).toEqual([learned, SEED_RANGE_PARAMS]);
   });
 });
+
+// A base the phone's roster lists with no packs is never staged, but the view-model must
+// still be total over it: no throw, no NaN, no Infinity.
+describe("baseView of a base with no packs", () => {
+  it("reads offline with nothing known", () => {
+    const empty = groupBases([], new Set(), [{ id: "2024", name: "2024" }])[0];
+    expect(empty).toMatchObject({ id: "2024", empty: true });
+    const v = baseView(empty, ctx({ tempConfig: tempCfg() }));
+    expect(v).toEqual({
+      packs: [], livePacks: [], flowW: null, flowDir: null, charging: false, etaFullMin: null,
+      range: { kind: "offline", lastSeenMs: null }, usableWh: null, usableLastKnown: null,
+      packParams: [], thermal: null,
+    });
+  });
+});

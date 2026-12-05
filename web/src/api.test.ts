@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getPhoneAlert, putPhoneAlert, restoreDevice } from "./api";
+import { getBases, getPhoneAlert, putPhoneAlert, restoreDevice } from "./api";
 
 const respond = (status: number, body: unknown) =>
   vi.fn(async () => new Response(JSON.stringify(body), {
@@ -51,5 +51,39 @@ describe("phone alert (GET/PUT /web/phone-alert)", () => {
   it("PUT rejects with the status, e.g. 403 for a viewer", async () => {
     vi.stubGlobal("fetch", respond(403, {}));
     await expect(putPhoneAlert(null)).rejects.toThrow("403");
+  });
+});
+
+describe("getBases (GET /web/bases)", () => {
+  it("decodes the phone's roster of bases, with or without packs", async () => {
+    const f = respond(200, { bases: [{ id: "2012", name: "2012" }, { id: "2024", name: "Spare" }],
+      updated_at_ms: 1796490000000 });
+    vi.stubGlobal("fetch", f);
+    await expect(getBases()).resolves.toEqual({
+      bases: [{ id: "2012", name: "2012" }, { id: "2024", name: "Spare" }],
+      updated_at_ms: 1796490000000,
+    });
+    expect(f).toHaveBeenCalledWith("/web/bases");
+  });
+  it("accepts the no-roster-yet answer", async () => {
+    vi.stubGlobal("fetch", respond(200, { bases: [], updated_at_ms: 0 }));
+    await expect(getBases()).resolves.toEqual({ bases: [], updated_at_ms: 0 });
+  });
+  it("drops entries without a string id, and names a base by its id when the name is unusable", async () => {
+    vi.stubGlobal("fetch", respond(200, {
+      bases: [{ id: 2012, name: "n" }, null, "2016", { name: "no id" }, { id: "" }, { id: "2024", name: 7 }],
+      updated_at_ms: 5,
+    }));
+    await expect(getBases()).resolves.toEqual({ bases: [{ id: "2024", name: "2024" }], updated_at_ms: 5 });
+  });
+  it("rejects a malformed body", async () => {
+    vi.stubGlobal("fetch", respond(200, { bases: "2012" }));
+    await expect(getBases()).rejects.toThrow(/malformed/);
+    vi.stubGlobal("fetch", respond(200, [{ id: "2012" }]));
+    await expect(getBases()).rejects.toThrow(/malformed/);
+  });
+  it("rejects with the HTTP status", async () => {
+    vi.stubGlobal("fetch", respond(503, {}));
+    await expect(getBases()).rejects.toThrow("503");
   });
 });

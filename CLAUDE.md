@@ -116,7 +116,7 @@ All multi-byte values are **little-endian**.
 | Remaining capacity | 62 | 2 bytes | uint16 | / 100 → Ah |
 | Full charge capacity | 64 | 2 bytes | uint16 | / 100 → Ah |
 | Pending counter correction | 66 | 2 bytes | int16 | / 100 → Ah. 0 normally; nonzero while the BMS re-anchors its coulomb counter after ~2 h at rest (negative = lowering). `remaining + this` is the value it is converging on. Seen 2026-10-20…24 and 2026-11-25 |
-| Battery state | 88 | 2 bytes | uint16 | 0x0000=Idle, 0x0001=Charging, 0x0002=Discharging, 0x0004=Disabled (seen once, 2026-11-27: 2016-B at its full-detect, cell max 3.651 V; discharge current still flowed) |
+| Battery state | 88 | 2 bytes | uint16 | 0x0000=Idle, 0x0001=Charging, 0x0002=Discharging, 0x0004=Disabled (seen once: 2016-B from its full-detect on 2026-11-27, cell max 3.651 V, held 8.7 days at SOC 100 until the pack's first discharge on 2026-12-05; discharge current flowed throughout) |
 | SOC | 90 | 2 bytes | uint16 | direct → % |
 | SOH | 92 | 4 bytes | uint32 | direct → % |
 | Cycle count | 96 | 4 bytes | uint32 | direct |
@@ -204,8 +204,13 @@ Tested with 8x Redodo 12V 100Ah LiFePO4 batteries (grouped into bases; see `BATT
 | C8:47:80:15:25:9A | R-12100BNNA70-A03727 | 2016-B |
 | C8:47:80:46:0A:D6 | R-12100BNNA70-B02371 | 2023-A |
 | C8:47:80:45:90:FB | R-12100BNNA70-B02375 | 2023-B |
-| C8:47:80:15:07:DE | R-12100BNNA70-A02285 | 2024-A |
-| C8:47:80:15:25:01 | R-12100BNNA70-A02402 | 2024-B (primary test unit) |
+| C8:47:80:15:07:DE | R-12100BNNA70-A02285 | 2024-A (given away; last seen 2026-11-08) |
+| C8:47:80:15:25:01 | R-12100BNNA70-A02402 | 2024-B (was the primary test unit; given away, last seen 2026-11-08) |
+
+Base roles (owner, 2026-12-05): 2012 is the daily driver; 2016 is the emergency backup, a complete
+power chair; 2023 is the second fallback, a base without the seating system; 2024 is a cold spare
+base with no seating system and no batteries. Each base is its own chair, so a "swap" means
+changing chairs, not moving packs.
 
 OUI `C8:47:80` = Beken Corporation. All batteries share the same firmware (BK-BLE-1.0, FW 6.1.2, SW 6.3.0).
 
@@ -1429,6 +1434,23 @@ the **last-known fleet marked unreachable** and renders every pack as **DISCONNE
 no % on the stage; All Batteries/Detail dimmed with "Last seen …") instead of synthetic data; the
 top-bar status reads **MONITORING OFF**.
 
+**A base can have no batteries (2026-12-05).** Removing a base's last pack keeps the base
+(`Roster.removeBattery` never removes a group; base 2024 is the case: a cold-spare base whose packs
+were given away). All Batteries shows it under the packs as "<base> base · NO BATTERIES ·
+DISCONNECTED · 0%" (`emptyBaseRows`, `ui/all/FleetLinks.kt`: hidden by the Reachable and Active
+filters, subject to the base filters), and Settings › Battery groups reads "No batteries" for it.
+It holds no pack, so it never alerts, seizes or takes the stage. **The roster is uploaded** with
+every config push (`roster` on `POST /api/v1/config`: every group's id and name, every pack's
+address), and a roster edit queues a push, so the server can list the base and hide the removed
+packs (see "The phone's roster" below). Removing a pack over adb, since the pinned screen cannot be
+tapped from the PC:
+`adb shell am broadcast -n dev.joely.bmsmon/.agent.AgentSessionReceiver --es op remove-battery --es address <MAC>`
+(whole MAC, any case; an address not in the roster is ignored and logged). It saves the roster,
+hands it to the engine and, with the app up, runs the list's own "Remove battery". With only the
+service running the upload waits for the next app start. `DEFAULT_ROSTER` still lists the two 2024
+packs (it is the test fixture for a base with packs); only a phone with no saved roster would see
+them again.
+
 **Disconnect semantics.** Per-battery disconnect and **Disconnect all** both drop the BLE link
 the same way — they add the pack(s) to the `disabled` set and call `engine.setDisabled(...)`,
 which cancels the staged worker so its GATT closes; the engine keeps running. Each disconnected
@@ -1590,6 +1612,7 @@ reads `GET /web/fleet` + a `/ws` live feed + `GET /web/temp-config` (the read-on
 mirror) + `GET /web/alert-config` (the read-only capacity-seize mirror) + `GET /web/track` (GPS
 history, viewer-gated and span-bounded — see "Server access control & request hardening") +
 `GET /web/map-config` (the runtime CARTO basemap key — see "CARTO basemap key"), plus
+`GET /web/bases` (the phone's roster of bases — see "The phone's roster"), plus
 admin-gated
 `GET /web/samples`, `GET /web/devices`, `POST /web/enroll-codes`,
 `DELETE /web/devices/{id}` — which **revokes** the device — and `POST /web/devices/{id}/restore`, which undoes a revoke without re-enrolling). The temperature
@@ -2107,6 +2130,36 @@ Enforced in the app itself (not delegated to Traefik/Authentik) and pinned by te
   `/share/<token>/feed`. Their failures, and every other route, are still logged. An
   invalid ingest/config envelope (422) is logged with its first error's location and type,
   never its contents.
+
+### The phone's roster (bases without batteries, removed packs)
+
+The phone's roster decides which bases exist. It rides `POST /api/v1/config` as optional
+`roster: {"groups": [{"id", "name"}], "batteries": ["<address>", …]}` and is kept per device in
+`device_roster` (`groups` jsonb, `addresses` text[], `updated_at_ms`; an older `updated_at_ms` never
+replaces a newer one, and a push without `roster` leaves it alone). Validation is all or nothing
+(`models.valid_roster`: ≤ 64 groups with unique ids, ≤ 256 addresses under the ingest address rule,
+upper-cased); an invalid roster is ignored with a throttled WARNING and the push still answers 200.
+The newest roster of any device is the one in force (`queries.get_roster`). With no roster nothing
+below applies.
+
+- **Removed packs are hidden.** `fleet_snapshot` (so `/web/fleet`, `/ws` snapshots, `/api/v1/groups`
+  and the share dock) leaves out a pack that is absent from the roster **and** whose newest sample
+  is older than the roster. A pack that reports after the roster is always shown: live data outranks
+  the list. Its samples, rollup and history stay.
+- **`GET /web/bases`** (viewer) → `{"bases": [{"id", "name"}], "updated_at_ms"}`, `[]` and 0 with no
+  roster. v2 polls it every 60 s (`useFleetData`), and `groupBases(items, staleAddrs, rosterBases)`
+  adds one `empty: true` base (no packs, status offline) per roster base that has no pack. The fleet
+  rail shows "Base <id> · NO BATTERIES · 0% · disconnected" (not clickable), Fleet Health one muted
+  row under the board, and `PACKS READY` counts out of the packs that exist. `selectStageBase` drops
+  empty bases before every rung, so one is never staged, pinned or seized; no pack figure counts it.
+  The WebUI store drops a pack that a non-empty snapshot no longer lists.
+- **`/api/v1/groups`**: every group carries `empty` (false for a base with packs), and each roster
+  base with no pack is appended as `{"id", "label", "status": "offline", "connected": false,
+  "last_seen_ms": null, "eta_full_min": null, "packs": [], "empty": true}`. The desktop widget
+  shows "NO BATTERIES" with a dim 0 % and "0% · disconnected"; the TV card already drew a group
+  with no packs as offline. A reader that ignores `empty` just sees a group with no packs.
+
+**Deploy order: server first, then the APK**; an older server ignores the `roster` key.
 
 ### Phone battery alert threshold (shared, last change wins)
 
@@ -2690,7 +2743,8 @@ same contract from its side ("The other half: ~/bmsmon").
 What pixel-agent relies on bmsmon for:
 - **The agent receiver** (`agent/AgentSessionReceiver.kt`, DUMP-guarded): `op start|end` lifts and
   restores the pin for phonedriver tasks (the `using-the-chair-pixel` and coffee skills, and
-  chair-pixel's Termux setup), `release-owner`, and `lock-off` (the way out when "Require phone
+  chair-pixel's Termux setup), `release-owner`, `remove-battery` (takes a pack out of the roster),
+  and `lock-off` (the way out when "Require phone
   unlock" is on and the prompt cannot run). The op names, extras and the 15/60-minute
   defaults are an API; renaming one breaks those skills.
 - **The pin and the re-pin:** device owner, lock-task `LOCKED`, re-pinning on `am start` with no

@@ -80,6 +80,18 @@ async def alert_config(user: AuthUser = Depends(current_user), pool=Depends(get_
             "updated_at_ms": cfg["updated_at_ms"]}
 
 
+@router.get("/bases")
+async def bases(user: AuthUser = Depends(current_user), pool=Depends(get_pool)):
+    """Read-only mirror of the bases in the phone's roster (one-way), with or without packs.
+    A base listed here that has no pack in /web/fleet is a base with no batteries. Empty
+    while the phone hasn't uploaded a roster."""
+    async with pool.acquire() as conn:
+        roster = await q.get_roster(conn)
+    if roster is None:
+        return {"bases": [], "updated_at_ms": 0}
+    return {"bases": roster["groups"], "updated_at_ms": roster["updated_at_ms"]}
+
+
 @router.get("/phone-alert")
 async def phone_alert_get(user: AuthUser = Depends(current_user), pool=Depends(get_pool)):
     """The shared phone-battery alarm threshold (viewers may read it)."""

@@ -96,7 +96,8 @@ export default function App() {
     ) :
     view === "history" ? <HistoryView data={data} unit={settings.tempUnitPref} mobile={mobile} /> :
     view === "alerts" ? <AlertsView alerts={alerts} acked={acked} onAck={ack} /> :
-    <SettingsView settings={settings} patch={patch} />;
+    <SettingsView settings={settings} patch={patch}
+      packCount={data.items.length} baseCount={stage.bases.length} />;
 
   const journeyMobile = mobile && view === "journey";
 

@@ -109,3 +109,15 @@ describe("dockCapacity with no live pack", () => {
     expect(dockCapacity([pack("A", { soc: 42 }), pack("B", { soc: 55 }, false)]).offline).toBe(false);
   });
 });
+
+// A base with no packs never reaches the dock (it is never staged), but the dock must not
+// turn an empty list into Infinity or NaN.
+describe("dock with no packs", () => {
+  it("has no capacity and no flow", () => {
+    const c = dockCapacity([]);
+    expect(c.offline).toBe(true);
+    expect(JSON.stringify(c)).not.toMatch(/Infinity|NaN/);
+    expect(Object.values(c).every((v) => typeof v !== "number" || Number.isFinite(v))).toBe(true);
+    expect(dockFlow([])).toBeNull();
+  });
+});

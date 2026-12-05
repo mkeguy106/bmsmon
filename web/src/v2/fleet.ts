@@ -14,7 +14,22 @@ export function deltaMv(i: FleetItem): number | null {
 
 export interface BasePack { item: FleetItem; letter: string; connected: boolean }
 export type BaseStatus = "in-use" | "charging" | "backup" | "spares" | "offline";
-export interface Base { id: string; label: string; packs: BasePack[]; status: BaseStatus }
+export interface Base {
+  id: string; label: string; packs: BasePack[]; status: BaseStatus;
+  /** A base the phone's roster lists that has no packs (GET /web/bases): packs is [] and
+   *  status "offline". It is shown, but never staged and never counted in a pack figure. */
+  empty: boolean;
+}
+/** One base of the phone's roster, with or without packs (GET /web/bases). */
+export interface RosterBase { id: string; name: string }
+
+/** [prev] itself when [next] holds the same bases in the same order, so a poll that changed
+ *  nothing hands consumers the array they already have. */
+export function stableRosterBases(prev: RosterBase[], next: RosterBase[]): RosterBase[] {
+  const same = prev.length === next.length &&
+    prev.every((b, n) => b.id === next[n].id && b.name === next[n].name);
+  return same ? prev : next;
+}
 
 const LETTERS = ["A", "B", "C", "D"];
 
@@ -27,7 +42,11 @@ function baseStatus(packs: BasePack[]): BaseStatus {
   return anyFull ? "backup" : "spares";
 }
 
-export function groupBases(items: FleetItem[], staleAddrs: Set<string>): Base[] {
+/** The fleet as bases: one per group of packs, plus one empty base for each roster base that
+ *  has no packs. With no roster the result is the pack-built bases alone. */
+export function groupBases(
+  items: FleetItem[], staleAddrs: Set<string>, rosterBases: readonly RosterBase[] = [],
+): Base[] {
   const byBase = new Map<string, FleetItem[]>();
   for (const i of items) {
     const gid = i.group_id ?? i.address;
@@ -39,7 +58,13 @@ export function groupBases(items: FleetItem[], staleAddrs: Set<string>): Base[] 
     const packs: BasePack[] = sorted.map((item, n) => ({
       item, letter: LETTERS[n] ?? String(n + 1), connected: !staleAddrs.has(item.address),
     }));
-    bases.push({ id, label: `Base ${id}`, packs, status: baseStatus(packs) });
+    bases.push({ id, label: `Base ${id}`, packs, status: baseStatus(packs), empty: false });
+  }
+  const seen = new Set(byBase.keys());
+  for (const { id } of rosterBases) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    bases.push({ id, label: `Base ${id}`, packs: [], status: "offline", empty: true });
   }
   return bases.sort((a, b) =>
     a.id === DAILY_DRIVER_BASE ? -1 : b.id === DAILY_DRIVER_BASE ? 1 : a.id.localeCompare(b.id));

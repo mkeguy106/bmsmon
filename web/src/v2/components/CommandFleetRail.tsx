@@ -57,6 +57,26 @@ function PackRow({ pack, onStage }: { pack: BasePack; onStage: () => void }) {
   );
 }
 
+/** A base the phone's roster lists that has no packs. Nothing to stage, so nothing to tap:
+ *  a quiet card saying so, with no status dot colour and no last-seen time. */
+function EmptyBaseCard({ base }: { base: Base }) {
+  return (
+    <div className="card" style={{ padding: 12, border: "1px solid var(--border)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+        <span style={{ width: 9, height: 9, borderRadius: "50%", boxSizing: "border-box",
+          border: "1px solid var(--text-4)" }} />
+        <span className="mono" style={{ fontSize: 12, fontWeight: 600, flex: 1, color: "var(--text-3)" }}>
+          Base {base.id}
+        </span>
+        <Chip tone="var(--text-4)">NO BATTERIES</Chip>
+      </div>
+      <div className="mono" style={{ fontSize: 11, color: "var(--text-4)", padding: "0 4px" }}>
+        0% · disconnected
+      </div>
+    </div>
+  );
+}
+
 export function CommandFleetRail({ bases, stageBaseId, onStage }: {
   bases: Base[]; stageBaseId: string; onStage: (id: string) => void;
 }) {
@@ -65,6 +85,7 @@ export function CommandFleetRail({ bases, stageBaseId, onStage }: {
       gap: 12, overflowY: "auto", padding: "2px 2px 12px" }}>
       <div className="eyebrow" style={{ padding: "0 4px" }}>Fleet</div>
       {bases.map((base) => {
+        if (base.empty) return <EmptyBaseCard key={base.id} base={base} />;
         const staged = base.id === stageBaseId;
         const readyAtMs = baseReadyAtMs(base);
         return (

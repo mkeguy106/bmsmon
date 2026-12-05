@@ -37,3 +37,43 @@ describe("HealthView time to full", () => {
     expect(out).not.toContain("to full");
   });
 });
+
+describe("HealthView pack count and empty bases", () => {
+  const idle = (address: string, group: string, soc: number) =>
+    pack(address, group, { soc, current_a: 0, eta_full_min: null });
+  const three = [idle("12A", "2012", 95), idle("12B", "2012", 80), idle("16A", "2016", 50)];
+  function renderWith(items: FleetItem[], roster: string[]) {
+    const staleAddrs = new Set<string>();
+    const data = { items, staleAddrs, rosterBases: roster.map((id) => ({ id, name: id })) } as unknown as FleetData;
+    return renderToStaticMarkup(<HealthView data={data} heroBase={null} unit="F" mobile={false} />)
+      .replace(/<!-- -->/g, "");
+  }
+  /** The four summary tiles: everything before the pack board's header row. */
+  const tiles = (html: string) => html.slice(0, html.indexOf(">Pack<"));
+
+  it("PACKS READY is out of the packs the fleet has, not a fixed 8", () => {
+    const out = renderWith(three, []);
+    expect(out).toContain("1/3");
+    expect(out).not.toContain("/8");
+  });
+  it("lists each empty base once below the board: Base, NO BATTERIES, 0% · disconnected", () => {
+    const out = renderWith(three, ["2012", "2016", "2023", "2024"]);
+    // The board lists packs by ascending SOC, so 2012 · A (95%) is its last row.
+    const afterBoard = out.slice(out.lastIndexOf("2012 · A"));
+    for (const id of ["2023", "2024"]) {
+      expect(afterBoard.split(`Base ${id}`).length - 1).toBe(1);
+    }
+    expect(afterBoard.split("NO BATTERIES").length - 1).toBe(2);
+    expect(afterBoard.split(">0% · disconnected<").length - 1).toBe(2);
+    // A base that has packs gets no such row.
+    expect(out).not.toContain("Base 2012");
+  });
+  it("empty bases change no summary tile", () => {
+    const withEmpty = renderWith(three, ["2012", "2016", "2023", "2024"]);
+    expect(tiles(withEmpty)).toBe(tiles(renderWith(three, [])));
+    expect(tiles(withEmpty)).toContain("1/3");
+  });
+  it("shows no empty-base row without a roster", () => {
+    expect(renderWith(three, [])).not.toContain("NO BATTERIES");
+  });
+});

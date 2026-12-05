@@ -564,6 +564,12 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // `op lock-off` over adb (the way out if the phone-unlock prompt cannot run).
         viewModelScope.launch { dev.joely.bmsmon.agent.LockRequests.off.collect { setLocked(false) } }
+        // `op remove-battery` over adb: the same removal as the list's own "Remove battery".
+        viewModelScope.launch {
+            dev.joely.bmsmon.agent.RosterRequests.remove.collect { a ->
+                if (_state.value.roster.batteryAt(a) != null) removeBattery(a)
+            }
+        }
         viewModelScope.launch {
             val p = store.load()
             _state.update { s ->
@@ -902,6 +908,9 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
         // Always, not only while monitoring (UI-29): the engine prunes removed packs from its fleet
         // and re-resolves the stage, falling back to the daily driver if the target lost every member.
         engine.setRoster(r)
+        // The server mirrors the roster: its bases (one with no pack is a base with no batteries)
+        // and which packs the phone still has.
+        enqueueTempConfig(_state.value.stageProfile().id)
     }
 
     fun addBattery(address: String, advertisedName: String) =
@@ -1318,9 +1327,12 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
         val alertsOn = _state.value.alertsOn
         val ranges = engine.state.value.rangeParamsByAddress
         val phoneAlert = _state.value.phoneAlert
+        // `enrolled` and the roster are restored in the same state update, so this is never the
+        // default roster of a view model that has not loaded its settings yet.
+        val roster = _state.value.roster
         viewModelScope.launch {
             store.setPendingTempConfig(
-                CloudJson.encodeTempConfig(profileId, t, env, unit, clockMs(), seizeSoc, alertsOn, ranges, phoneAlert),
+                CloudJson.encodeTempConfig(profileId, t, env, unit, clockMs(), seizeSoc, alertsOn, ranges, phoneAlert, roster),
             )
         }
     }

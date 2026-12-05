@@ -122,3 +122,16 @@ describe("fmtLeft / clockTime", () => {
     expect(clockTime(noon + 20 * 3_600_000, noon)).toMatch(/Fri/);
   });
 });
+
+// A base the phone's roster lists with no packs (GET /web/bases).
+describe("recharge with an empty base", () => {
+  const bases = groupBases([pack("16A", "2016")], new Set(), [{ id: "2016", name: "2016" }, { id: "2024", name: "2024" }]);
+  const empty = bases.find((b) => b.empty)!;
+  it("adds no plan row and has no ready time", () => {
+    expect(rechargePlan(bases)).toEqual(plan([pack("16A", "2016")]));
+    expect(rechargePlan([empty])).toEqual([]);
+    expect(baseReadyAtMs(empty)).toBeNull();
+    // Even if something marked it charging, there is no pack to be ready.
+    expect(baseReadyAtMs({ ...empty, status: "charging" })).toBeNull();
+  });
+});

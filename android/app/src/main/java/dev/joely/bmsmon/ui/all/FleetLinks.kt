@@ -1,7 +1,10 @@
 package dev.joely.bmsmon.ui.all
 
+import dev.joely.bmsmon.FilterKey
+import dev.joely.bmsmon.model.BatteryGroup
 import dev.joely.bmsmon.model.Roster
 import dev.joely.bmsmon.model.allTargets
+import dev.joely.bmsmon.model.groupViews
 
 /** Which link actions the All Batteries header offers — decided on the ROSTER, never the filtered rows. */
 internal data class FleetHeaderActions(val disconnectAll: Boolean, val reconnectAll: Boolean)
@@ -29,4 +32,19 @@ internal fun disconnectedChipText(count: Int): String? = when {
     count <= 0 -> null
     count == 1 -> "1 PACK DISCONNECTED BY YOU · RECONNECT"
     else -> "$count PACKS DISCONNECTED BY YOU · RECONNECT"
+}
+
+/**
+ * The bases that hold no pack (a chair kept without its batteries), as the All Batteries list shows
+ * them under the current filters: never "reachable" or "active", and subject to the base filters.
+ */
+internal fun emptyBaseRows(
+    roster: Roster, filters: Set<FilterKey>, filterBaseId: String, dailyDriverId: String,
+): List<BatteryGroup> {
+    if (FilterKey.ReachableOnly in filters || FilterKey.ActiveOnly in filters) return emptyList()
+    return roster.groupViews().filter { g ->
+        g.targets.isEmpty() &&
+            (FilterKey.ByBase !in filters || g.id == filterBaseId) &&
+            (FilterKey.DailyDriverOnly !in filters || g.id == dailyDriverId)
+    }
 }

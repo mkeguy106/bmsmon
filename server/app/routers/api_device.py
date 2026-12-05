@@ -18,7 +18,7 @@ from app.db.pool import get_pool
 from app.models import (
     ConfigResponse, EnrollBody, EnrollResponse, IngestEnvelope, IngestResponse,
     PhonePowerIn, RangeConfigRow, SampleIn, TempConfigBody, first_error, valid_phone_low_pct,
-    validate_each,
+    valid_roster, validate_each,
 )
 from app.observability import clean_user_agent
 from app.ratelimit import client_key
@@ -349,6 +349,22 @@ async def _apply_phone_alert(conn, request: Request, device_id: str, cfg) -> Non
     await q.upsert_phone_alert(conn, pct, at, "phone")
 
 
+async def _apply_roster(conn, request: Request, device_id: str, cfg) -> None:
+    """Store the phone's roster, if it sent one. An unusable one is ignored with a throttled
+    WARNING (no contents); it can never fail the config push."""
+    if "roster" not in cfg.model_fields_set:
+        return
+    roster = valid_roster(cfg.roster)
+    if roster is None:
+        if _may_log_reject(request, device_id, "roster"):
+            logger.warning("config: ignored an invalid roster from device %s "
+                           "(repeats for this device suppressed for %.0f s)",
+                           device_id, REJECT_LOG_INTERVAL_S)
+        return
+    groups, addresses = roster
+    await q.upsert_roster(conn, device_id, groups, addresses, cfg.updated_at_ms)
+
+
 @router.post("/ingest", response_model=IngestResponse)
 async def ingest(request: Request, pool=Depends(get_pool)):
     device_id, claims = await _authenticate(request, pool)
@@ -462,6 +478,7 @@ async def config(request: Request, pool=Depends(get_pool)):
         for row in ranges:
             await q.upsert_range_config(conn, device_id, row.model_dump())
         await _apply_phone_alert(conn, request, device_id, cfg)
+        await _apply_roster(conn, request, device_id, cfg)
         # The app build only: a config push is not telemetry, so it never moves the
         # deadman's last_seen_at.
         await _touch(conn, request, device_id, seen=False)

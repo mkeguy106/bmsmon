@@ -256,6 +256,17 @@ CREATE TABLE IF NOT EXISTS device_alert_config (
   updated_at_ms bigint
 );
 
+-- The phone's roster (one-way phone push, device-level, latest-wins): which bases exist and
+-- which packs the phone still has. A base listed here with no pack is shown as a base with
+-- no batteries; a pack absent from the newest roster is hidden once it has stopped reporting.
+CREATE TABLE IF NOT EXISTS device_roster (
+  device_id text PRIMARY KEY,
+  groups jsonb NOT NULL,
+  addresses text[] NOT NULL,
+  updated_at_ms bigint NOT NULL,
+  received_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- The phone-battery alarm threshold, shared by the phone and the WebUI (single row, last
 -- change wins by updated_at). low_pct NULL = the alarm is OFF. No row = the env fallback.
 CREATE TABLE IF NOT EXISTS phone_alert_config (

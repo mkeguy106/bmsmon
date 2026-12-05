@@ -1,19 +1,37 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createStore } from "../store";
 import { connectLive } from "../ws";
-import { getFleet, getRangeConfig } from "../api";
+import { getBases, getFleet, getRangeConfig } from "../api";
 import { selectRangeParams, type RangeParams } from "../range";
 import { anyFresh } from "../freshness";
 import { useStaleAddrs } from "../useStaleAddrs";
 import type { Session } from "../liveLink";
 import { visibleInterval } from "../visiblePoll";
 import type { FleetItem } from "../types";
+import { stableRosterBases, type RosterBase } from "./fleet";
 
 // Pack staleness (90 s without telemetry, or a reported disconnect) is defined once in
 // ../freshness.ts and shared with v1. The REST fallback polls the fleet snapshot every
 // 10 s while the WS is down; applySnapshot merges through the store's ts-guard so a
 // late/stale REST response can never regress fresher WS data.
 const REST_FALLBACK_MS = 10_000;
+/** How often the phone's roster of bases (GET /web/bases) is re-read. */
+export const ROSTER_POLL_MS = 60_000;
+
+/** Read the roster now, then on every visible ROSTER_POLL_MS tick, handing each answer to
+ *  [apply]. A failed read applies nothing, so the caller keeps the roster it has. Returns the
+ *  stop function; an answer that lands after it is dropped. */
+export function pollRosterBases(
+  apply: (bases: RosterBase[]) => void,
+  get: typeof getBases = getBases,
+  every: (fn: () => void, ms: number) => () => void = visibleInterval,
+): () => void {
+  let alive = true;
+  const load = () => { get().then((r) => { if (alive) apply(r.bases); }).catch(() => {}); };
+  load();
+  const stop = every(load, ROSTER_POLL_MS);
+  return () => { alive = false; stop(); };
+}
 
 export interface FleetData {
   items: FleetItem[];
@@ -26,11 +44,14 @@ export interface FleetData {
   /** The web session as the live link last judged it (liveLink.ts). */
   session: Session;
   rangeParams: Map<string, RangeParams>;
+  /** Every base in the phone's roster, with or without packs (GET /web/bases); [] until the
+   *  phone has uploaded one. The array is replaced only when its content changes. */
+  rosterBases: RosterBase[];
 }
 
 /**
  * The single live-data hook for v2. Owns the store + WS subscription + REST
- * fallback + the read-only learned-range config poll. Call ONCE at the top of
+ * fallback + the read-only learned-range config and roster polls. Call ONCE at the top of
  * the v2 App and pass the result down — a second call would open a second store
  * and a second WS.
  */
@@ -42,6 +63,7 @@ export function useFleetData(): FleetData {
   const [live, setLive] = useState(false);
   const [session, setSession] = useState<Session>("ok");
   const [rangeParams, setRangeParams] = useState<Map<string, RangeParams>>(new Map());
+  const [rosterBases, setRosterBases] = useState<RosterBase[]>([]);
 
   useEffect(() => connectLive(
     (f) => store.applySnapshot(f), store.applySample, setLive, { onSession: setSession }), [store]);
@@ -58,6 +80,8 @@ export function useFleetData(): FleetData {
     const stop = visibleInterval(load, 60_000);
     return () => { alive = false; stop(); };
   }, []);
+  // The same array back when a poll changed nothing, so React skips the re-render.
+  useEffect(() => pollRosterBases((next) => setRosterBases((prev) => stableRosterBases(prev, next))), []);
 
   // v (the store version) is the real dependency: the fleet only changes when it bumps.
   const items = useMemo(
@@ -75,6 +99,6 @@ export function useFleetData(): FleetData {
   // Stable data-object identity: consumers (and their effects) only see a new
   // object when one of the fields actually changed.
   return useMemo(
-    () => ({ items, staleAddrs, live, gps, synced, session, rangeParams }),
-    [items, staleAddrs, live, gps, synced, session, rangeParams]);
+    () => ({ items, staleAddrs, live, gps, synced, session, rangeParams, rosterBases }),
+    [items, staleAddrs, live, gps, synced, session, rangeParams, rosterBases]);
 }

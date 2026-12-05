@@ -6,6 +6,7 @@ import type { HistSeries } from "./v2/history";
 import type { TrendSeries, ChargeSession, NoteRow } from "./v2/trends";
 import type { Track } from "./v2/track";
 import type { PhoneAlert } from "./v2/model/phoneAlert";
+import type { RosterBase } from "./v2/fleet";
 
 const j = async (r: Response): Promise<unknown> => {
   if (!r.ok) throw new Error(String(r.status));
@@ -63,6 +64,20 @@ export const getAlertConfig = async (): Promise<AlertConfig> => {
     alerts_on: r.alerts_on,
     updated_at_ms: r.updated_at_ms as number,
   };
+};
+
+// GET /web/bases — every base in the phone's roster, with or without packs. `bases` is []
+// (and updated_at_ms 0) until the phone has uploaded a roster. Entries without a usable id
+// are dropped; a base with no usable name is named by its id.
+export const getBases = async (): Promise<{ bases: RosterBase[]; updated_at_ms: number }> => {
+  const r = await fetch("/web/bases").then(j);
+  if (!isObj(r) || !Array.isArray(r.bases)) throw new Error("malformed /web/bases response");
+  const bases: RosterBase[] = [];
+  for (const b of r.bases as unknown[]) {
+    if (!isObj(b) || typeof b.id !== "string" || b.id === "") continue;
+    bases.push({ id: b.id, name: typeof b.name === "string" && b.name !== "" ? b.name : b.id });
+  }
+  return { bases, updated_at_ms: Number.isFinite(r.updated_at_ms) ? (r.updated_at_ms as number) : 0 };
 };
 
 export const getDevices = async (): Promise<{ devices: DeviceRow[] }> => {

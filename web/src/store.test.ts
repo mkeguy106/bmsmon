@@ -149,4 +149,47 @@ describe("store", () => {
     s.applySample({ address: "A", ts_ms: 50, soc: 99 }); // older → ignored, no notify
     expect(s.getVersion()).toBe(v1);
   });
+
+  // A pack the phone removed from its roster is no longer in the server's snapshot. The
+  // snapshot is the set of packs: an open tab must not keep showing one that left it.
+  it("a snapshot replaces the set of packs: one it no longer lists is dropped", () => {
+    const s = createStore();
+    s.applySnapshot([
+      { address: "A", ts_ms: 100, soc: 50, group_id: "2012" },
+      { address: "B", ts_ms: 100, soc: 60, group_id: "2024" },
+    ]);
+    s.applySample({ address: "C", ts_ms: 150, soc: 70 }); // known only from a live sample
+    const v = s.getVersion();
+    s.applySnapshot([{ address: "A", ts_ms: 200, soc: 49, group_id: "2012" }]);
+    expect(Object.keys(s.getFleet())).toEqual(["A"]);
+    expect(s.getFleet()["A"].soc).toBe(49);
+    expect(s.getVersion()).toBeGreaterThan(v);
+  });
+
+  it("an empty snapshot drops nothing: more likely a hiccup than a fleet with no packs", () => {
+    const s = createStore();
+    s.applySnapshot([{ address: "A", ts_ms: 100, soc: 50 }, { address: "B", ts_ms: 100, soc: 60 }]);
+    s.applySnapshot([]);
+    expect(Object.keys(s.getFleet()).sort()).toEqual(["A", "B"]);
+    expect(s.getFleet()["A"].soc).toBe(50);
+  });
+
+  it("a stale snapshot drops the pack it omits without regressing the pack it lists", () => {
+    const s = createStore();
+    s.applySnapshot([{ address: "A", ts_ms: 100, soc: 50 }, { address: "B", ts_ms: 100, soc: 60 }]);
+    s.applySample({ address: "A", ts_ms: 300, soc: 61 });
+    s.applySnapshot([{ address: "A", ts_ms: 200, soc: 55, alias: "2012 · A" }]);
+    expect(s.getFleet()["B"]).toBeUndefined();
+    expect(s.getFleet()["A"].ts_ms).toBe(300);
+    expect(s.getFleet()["A"].soc).toBe(61); // fresher telemetry kept
+    expect(s.getFleet()["A"].alias).toBe("2012 · A"); // meta still refreshed
+  });
+
+  it("a dropped pack comes back when it reports again", () => {
+    const s = createStore();
+    s.applySnapshot([{ address: "A", ts_ms: 100, soc: 50 }, { address: "B", ts_ms: 100, soc: 60 }]);
+    s.applySnapshot([{ address: "A", ts_ms: 200, soc: 49 }]);
+    s.applySample({ address: "B", ts_ms: 50, soc: 58 }); // no memory of the dropped pack's ts
+    expect(s.getFleet()["B"].soc).toBe(58);
+  });
 });
