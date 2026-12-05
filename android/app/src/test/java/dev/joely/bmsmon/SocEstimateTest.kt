@@ -22,6 +22,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 class SocEstimateTest {
@@ -439,6 +440,43 @@ class SocEstimateTest {
         assertEquals(start + 227 * min, done.drain.anchorAtMs)
     }
 
+    /** Three hours of charging in 2 s frames from [startTs], a taper and a clamp to full; the
+     *  frame half-way arrives [stepBackMs] before its predecessor on the wall clock. */
+    private fun chargeAcrossAClockStep(s0: EstPackState, startTs: Long, startRem: Float, stepBackMs: Long): Pair<EstPackState, Float> {
+        var s = s0
+        var t = startTs
+        var rem = startRem
+        var ah = 0f
+        for (n in 1..5400) {
+            t += if (n == 2700) -stepBackMs else 2_000L
+            val d = 8f * 2_000L / 3_600_000f
+            ah += d
+            rem += d
+            s = stepEstimate(s, rd(t, BatteryState.Charging, i = 8f, v = 13.5f, rem = rem, soc = 99f))
+        }
+        s = stepEstimate(s, rd(t + 2_000L, BatteryState.Charging, i = 2f, v = 13.97f, rem = rem, soc = 99f))
+        return stepEstimate(s, rd(t + 4_000L, rem = 105f, soc = 100f)) to ah
+    }
+
+    // The phone's clock is set back a few seconds by a time sync about every two days. Base 2012,
+    // prod, 2026-12-05 08:59:55Z: one fell inside the charge (frames 0.85 s apart where they run
+    // 1.75 s), the frame after it read as a gap, and neither pack learned its rate (2.93 and
+    // 2.61 Ah/day from the same frames without the step).
+    @Test fun aClockSetBackAFewSecondsInsideAChargeStillLearns() {
+        val start = 5 * day
+        val s = drivenTo(anchoredAt(0, ratePerDay = 4f), start, rem = 85f)
+        val (done, ah) = chargeAcrossAClockStep(s, start, startRem = 85f, stepBackMs = 2_600L)
+        val measured = (ah - (105f - 85f)) / 5f
+        assertEquals(4f + DRAIN_EMA_ALPHA * (measured - 4f), done.drain.ahPerDay!!, 0.01f)
+    }
+
+    @Test fun aClockSetBackFurtherThanAChargeGapDoesNotLearn() {
+        val start = 5 * day
+        val s = drivenTo(anchoredAt(0, ratePerDay = 4f), start, rem = 85f)
+        val (done, _) = chargeAcrossAClockStep(s, start, startRem = 85f, stepBackMs = 3 * min)
+        assertEquals(4f, done.drain.ahPerDay!!, 0f)
+    }
+
     @Test fun aChargeFirstSeenPartWayThroughDoesNotLearn() {
         // After a restart the first frame is already charging: the Ah before it were never seen.
         val start = 5 * day
@@ -555,6 +593,52 @@ class SocEstimateTest {
         assertEquals(EstSource.VOLTAGE, s.correction.source)
         val e = estimateOf(s, rd(4 * day + 40 * min, v = 13.13f, rem = 100f, full = 100f, soc = 99f))
         assertEquals(46f, e.soc, 1f)
+    }
+
+    // --- The steep middle of the table. 2012-A, prod, 2026-12-01: five days after a full charge the
+    // drain model read 65 % (truth ~62). A 30-min rest at 13.161 V read 54 % on the table, 10.7
+    // points lower, so the rule fired and held: the estimate was 8 points low from then on, 28 %
+    // at a true 35 % when the pack was charged on 12-05. In 13.12-13.20 V 20 mV is ~10 points. ---
+
+    @Test fun aSteepBandReadingDoesNotOverrideADrainEstimateTenPointsAway() {
+        var s = drivenTo(anchoredAt(0), 5 * day, rem = 80.5f)
+        val before = estimateOf(s, rd(5 * day, rem = 80.5f, v = 13.161f, soc = 76f))
+        assertEquals(65f, before.soc, 0f)
+        assertEquals(54.3f, voltageSoc(13.161f)!!, 0.1f)
+        s = restedFor(s, 5 * day + min, 40, v = 13.161f, rem = 80.5f, full = 105f, soc = 76f)
+        assertEquals(0f, s.correction.correctionAh, 0f)
+        val e = estimateOf(s, rd(5 * day + 41 * min, rem = 80.5f, v = 13.161f, soc = 76f))
+        assertEquals(65f, e.soc, 0f)
+        assertEquals(EstSource.COUNTER, e.source)
+    }
+
+    @Test fun aFirstCorrectionInTheSteepBandNeedsTwentyPoints() {
+        // 13.16 V reads 54 %. 19 points below a 73 % reading: held. 21 below 75 %: corrected.
+        val held = restedFor(EstPackState(), 0, 40, v = 13.16f, rem = 73f, full = 100f, soc = 73f)
+        assertEquals(0f, held.correction.correctionAh, 0f)
+        val fired = restedFor(EstPackState(), 0, 40, v = 13.16f, rem = 75f, full = 100f, soc = 75f)
+        assertEquals(EstSource.VOLTAGE, fired.correction.source)
+        assertEquals(54f, estimateOf(fired, rd(41 * min, v = 13.16f, rem = 75f, full = 100f, soc = 75f)).soc, 0f)
+    }
+
+    @Test fun theSteepBandRunsFrom1312To1320() {
+        // An 11-point gap corrects on either side of the band and not inside it.
+        fun corrected(v: Float): Boolean {
+            val soc = (voltageSoc(v)!! + 11f).roundToInt().toFloat()
+            val s = restedFor(EstPackState(), 0, 40, v = v, rem = soc, full = 100f, soc = soc)
+            return s.correction.source == EstSource.VOLTAGE
+        }
+        assertTrue(corrected(13.11f))
+        assertFalse(corrected(13.12f))
+        assertFalse(corrected(13.19f))
+        assertTrue(corrected(13.20f))
+    }
+
+    @Test fun aVoltageCorrectionStillFollowsDownInsideTheSteepBand() {
+        // Once voltage-sourced the 3-point rule is unchanged: 60 % held, 13.15 V reads 51 %.
+        val start = EstPackState(correction = SocCorrection(40f, EstSource.VOLTAGE, 0))
+        val s = restedFor(start, 0, 40, v = 13.15f, rem = 100f, full = 100f, soc = 99f)
+        assertEquals(49f, s.correction.correctionAh, 1e-3f)
     }
 
     @Test fun aChangedAnchorOrRateIsWorthPersisting() {

@@ -31,6 +31,15 @@ private const val MIN_CHARGE_CURRENT_A = 0.2f
 const val TAPER_EXTRA_MIN = 2.5f
 /** Once the charger is on its taper ([TAPER_MIN_V], under [TAPER_MAX_A]) the end is this close at most. */
 const val TAPER_CAP_MIN = 5f
+/**
+ * Under charge the pack voltage passes [KNEE_MIN_V] only at the very end: over 34 taper-ended
+ * charges (16 of each 2012 pack since 2026-09, base 2016's one) the charge ended 9.1-17.3 min
+ * after the first frame at or above it. From there the figure is at most [KNEE_CAP_MIN], whatever
+ * the current: an estimate a few Ah low divided by the charger's falling current read 148 and
+ * 199 min with 3 min left (base 2012, 2026-12-05).
+ */
+const val KNEE_MIN_V = 13.70f
+const val KNEE_CAP_MIN = 18f
 
 /**
  * Estimated minutes to reach [TARGET_SOC] (100%), or null when no estimate applies (not steadily
@@ -41,8 +50,9 @@ const val TAPER_CAP_MIN = 5f
  * real Ah and a taper-ended charge ends at full, so the time left is the Ah still missing at the
  * live current plus [TAPER_EXTRA_MIN], with no learned tail: that tail is the time the raw counter
  * spends above 98 % while the charger puts back the drift the counter never saw, and adding it to
- * an estimate that already counts the drift read ~45 min long. On the taper itself ([voltageV])
- * a falling current would stretch the figure, so it is capped at [TAPER_CAP_MIN].
+ * an estimate that already counts the drift read ~45 min long. At the end of the charge a falling
+ * current would stretch the figure, so it is capped by [voltageV]: [KNEE_CAP_MIN] from
+ * [KNEE_MIN_V], [TAPER_CAP_MIN] on the taper itself.
  */
 fun estimateChargeMinutes(
     state: BatteryState,
@@ -61,8 +71,13 @@ fun estimateChargeMinutes(
         val toGoAh = fullChargeAh - remainingAh
         if (fullChargeAh <= 0f || soc < 0f || toGoAh <= 0f || currentA < MIN_CHARGE_CURRENT_A) return null
         val minutes = toGoAh / currentA * 60f + TAPER_EXTRA_MIN
-        val onTaper = voltageV != null && voltageV >= TAPER_MIN_V && currentA < TAPER_MAX_A
-        return if (onTaper) minOf(minutes, TAPER_CAP_MIN) else minutes
+        val cap = when {
+            voltageV == null -> null
+            voltageV >= TAPER_MIN_V && currentA < TAPER_MAX_A -> TAPER_CAP_MIN
+            voltageV >= KNEE_MIN_V -> KNEE_CAP_MIN
+            else -> null
+        }
+        return if (cap != null) minOf(minutes, cap) else minutes
     }
     if (fullChargeAh <= 0f || soc < 0f || soc >= TARGET_SOC) return null
     val tail = tailMin.coerceAtLeast(0f)

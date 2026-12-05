@@ -28,6 +28,13 @@ const val REST_GAP_MS = 10 * 60_000L
 const val VOLTAGE_PLATEAU_V = 13.30f
 const val FIRST_VOLTAGE_MARGIN_PTS = 10f
 const val FOLLOW_DOWN_MARGIN_PTS = 3f
+/** The table's steep middle, [STEEP_MIN_V] up to (not including) [STEEP_MAX_V]: 20 mV spans ~10
+ *  points there, so a first correction needs [STEEP_FIRST_MARGIN_PTS] instead of 10. 2012-A,
+ *  2026-12-01: a 30-min rest at 13.161 V read 54 % against a drain estimate of 65 % (truth ~62);
+ *  the 10-point rule fired and the estimate stayed 8 points low until the next full charge. */
+const val STEEP_MIN_V = 13.12f
+const val STEEP_MAX_V = 13.20f
+const val STEEP_FIRST_MARGIN_PTS = 20f
 /** Standby drain before a pack has learned its own (2012 packs ran 2.1-2.9 Ah/day in 2026-11). */
 const val SEED_DRAIN_AH_PER_DAY = 2.5f
 /** The drain stops growing this long after the anchor (longest real gap between full charges: 9 days). */
@@ -172,7 +179,8 @@ private fun DrainModel.afterFullCharge(seg: ChargeSeg?, endRawAh: Float, endMs: 
 /**
  * Follows a wall charge so its Ah can be counted. A segment opens on the first charging frame and
  * stays open across a pause; any discharge closes it. It is invalid if it was first seen already
- * charging or any two frames around charging are more than [CHARGE_GAP_MS] apart.
+ * charging or any two frames around charging are more than [CHARGE_GAP_MS] apart on the wall
+ * clock, in either direction.
  */
 private fun followCharge(prev: EstPackState, r: EstReading, charging: Boolean): ChargeSeg? {
     if (r.currentA < 0f) return null
@@ -180,8 +188,11 @@ private fun followCharge(prev: EstPackState, r: EstReading, charging: Boolean): 
     if (!charging) return seg
     val prevTs = prev.lastTsMs
     val dt = if (prevTs == null) null else r.tsMs - prevTs
-    val seen = dt != null && dt >= 0L && dt <= CHARGE_GAP_MS
-    val ah = if (seen) r.currentA * dt!! / 3_600_000f else 0f
+    // The wall clock is set back a few seconds by a time sync now and then (every two days or so
+    // on the chair's phone): that frame is still the next one. Its own Ah (one frame's worth) are
+    // not counted.
+    val seen = dt != null && abs(dt) <= CHARGE_GAP_MS
+    val ah = if (seen) r.currentA * max(dt!!, 0L) / 3_600_000f else 0f
     // This frame's Ah less what the counter rose by. A counter cannot fall while charging, so a
     // lower reading (a last raw left over from before a restart) is no rise: one frame can add
     // at most its own Ah.
@@ -242,6 +253,12 @@ fun voltageSoc(voltageV: Float): Float? {
     return VOLTAGE_TABLE.last().second.toFloat()
 }
 
+/** Whether a rested voltage falls in the table's steep middle (whole mV, as [voltageSoc]). */
+private fun inSteepBand(voltageV: Float): Boolean {
+    val mv = (voltageV * 1000f).roundToInt()
+    return mv >= (STEEP_MIN_V * 1000f).roundToInt() && mv < (STEEP_MAX_V * 1000f).roundToInt()
+}
+
 private fun usable(r: EstReading): Boolean =
     r.fullChargeAh > 0f &&
         r.currentA.isFinite() && r.voltageV.isFinite() && r.remainingAh.isFinite() &&
@@ -288,7 +305,8 @@ private fun clampedToFull(r: EstReading): Boolean = abs(r.remainingAh - r.fullCh
  * 3. an unseen charge (raw counter up > 2 Ah, no Charging seen) clears if clamped, else lower bound;
  * 4. lower bound on any non-charging reading above full + 0.5 Ah;
  * 5. rest tracking (zero current for 30 min, restarts on current or a > 10 min gap);
- * 6. the rested-voltage rule, only ever lowering the estimate.
+ * 6. the rested-voltage rule, only ever lowering the estimate; a first correction needs a gap of
+ *    10 points, 20 in the table's steep middle (13.12-13.20 V), and then follows down at 3.
  * "Charging" excludes regen. A non-positive full charge or a non-finite input leaves the state
  * alone except [EstPackState.lastTsMs].
  *
@@ -364,7 +382,11 @@ fun stepEstimate(prev: EstPackState, r: EstReading): EstPackState {
     val vSoc = if (rested) voltageSoc(r.voltageV) else null
     if (vSoc != null) {
         val est = estimateOf(s, r).soc
-        val margin = if (s.correction.source == EstSource.VOLTAGE) FOLLOW_DOWN_MARGIN_PTS else FIRST_VOLTAGE_MARGIN_PTS
+        val margin = when {
+            s.correction.source == EstSource.VOLTAGE -> FOLLOW_DOWN_MARGIN_PTS
+            inSteepBand(r.voltageV) -> STEEP_FIRST_MARGIN_PTS
+            else -> FIRST_VOLTAGE_MARGIN_PTS
+        }
         if (vSoc < est - margin) {
             // The correction sits beside the drain term, so it holds only what the drain does not.
             val wanted = max(
