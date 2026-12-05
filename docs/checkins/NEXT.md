@@ -97,11 +97,15 @@ evidently not on live chargers, though `share.py` and the stage logic assume the
   shortfall visible; it does not fix the packs, and the drain continues until they are charged.
 - **Base 2016 charged 2026-11-26** (`docs/calibration-checkin-2026-11-26-base-2016.md`): 66–69 Ah
   delivered, so it had been at a real 31–37 % where the table said 37 %. Bases 2023 (45–48 % on
-  the table, possibly a few points less) and 2024 remain.
+  the table, possibly a few points less) remains. Base 2024 has no packs any more: the owner gave
+  2024-A/B away (told 2026-12-05; they last reported 2026-11-08). The base stays in the roster as
+  a base with no batteries (CLAUDE.md, "A base can have no batteries").
 - **2016-B ended that charge in `Disabled`** (cell maximum 3.651 V; counter and capacity reset to
-  105.00). Discharge still flowed. Check: when the state returns to Idle, and whether the next
-  charge of base 2016 ends the same way. If `Disabled` lingers for hours, find out what it blocks
-  before the base is relied on for a swap.
+  105.00). Discharge still flowed. It stayed `Disabled` for 8.7 days at SOC 100 / 105.00 Ah and
+  cleared on 2026-12-05 17:23:51Z, the first frame after the owner moved the chair (SOC 99,
+  104.98 Ah, then −1.2…−1.4 A as `Discharging`/`Idle`, the same current as 2016-A). So it does not
+  block discharge, and a small discharge ends it. Still open: whether the next charge of base 2016
+  ends the same way.
 - **2016-A missed its full-detect** (peak 13.916 V; counter left at 120). Its taper cleared
   `TAPER_MIN_V` by 16 mV, so the estimator anchored it this time. Same imbalance as base 2012, with
   the letters reversed.
@@ -155,7 +159,7 @@ SOC" in `CLAUDE.md`). Installed while both 2012 packs were mid BMS re-anchor, so
   the backtest). If it is not, look at the estimate's error at charge start before touching the 2.5.
 - **Counter ceiling:** 2026-11-26, base 2016's first charge froze the display at 57 % for six hours
   (counter pinned at 120 Ah). Fixed the same day (`ChargeSeg.uncountedAh`). **Check at the next
-  charge of a spare** (2023 or 2024, both read 99 % on the BMS at a real ~45 %): `est_soc` keeps
+  charge of a spare** (base 2023, 99 % on the BMS at a real ~45 %): `est_soc` keeps
   rising after `remaining_ah` reaches 120, and ends within a few points of 100 before the taper.
 - **2026-11-26, first full charge after install:** both packs anchored (B's taper reached
   13.97–14.00 V under 3 A). Second re-anchor measurement: the BMS target was 7.8 Ah low on 2012-A
