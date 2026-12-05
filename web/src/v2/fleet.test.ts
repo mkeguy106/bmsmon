@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupBases, deltaMv } from "./fleet";
+import { baseLastSeenMs, groupBases, deltaMv, stableRosterBases } from "./fleet";
 import type { FleetItem } from "../types";
 
 const mk = (o: Partial<FleetItem>): FleetItem => ({ address: "x", ts_ms: 1, ...o });
@@ -21,6 +21,53 @@ describe("groupBases", () => {
   it("marks a base offline when all packs are stale", () => {
     const bases = groupBases(items, new Set(["b1", "b2"]));
     expect(bases.find((b) => b.id === "2016")!.status).toBe("offline");
+  });
+
+  // Empty bases: the phone's roster (GET /web/bases) lists a base whose packs are gone.
+  const roster = [{ id: "2012", name: "2012" }, { id: "2016", name: "2016" }, { id: "2024", name: "2024" }];
+  it("is unchanged with the roster omitted or empty", () => {
+    const plain = groupBases(items, new Set());
+    expect(plain.every((b) => b.empty === false)).toBe(true);
+    expect(groupBases(items, new Set(), [])).toEqual(plain);
+    expect(groupBases(items, new Set(), undefined)).toEqual(plain);
+  });
+  it("appends a roster base that has no packs: offline, empty, no packs", () => {
+    const bases = groupBases(items, new Set(), roster);
+    expect(bases.map((b) => b.id)).toEqual(["2012", "2016", "2024"]);
+    expect(bases[2]).toEqual({ id: "2024", label: "Base 2024", packs: [], status: "offline", empty: true });
+    // A roster base that has packs is the pack-built base, untouched.
+    expect(bases.slice(0, 2)).toEqual(groupBases(items, new Set()));
+  });
+  it("keeps the ordering rule across empty bases: daily driver first, then by id", () => {
+    const only16 = items.filter((i) => i.group_id === "2016");
+    const bases = groupBases(only16, new Set(), [{ id: "2024", name: "2024" }, { id: "2012", name: "2012" },
+      { id: "2014", name: "2014" }]);
+    expect(bases.map((b) => [b.id, b.empty])).toEqual(
+      [["2012", true], ["2014", true], ["2016", false], ["2024", true]]);
+  });
+  it("lists a roster id once even when the roster repeats it", () => {
+    const bases = groupBases(items, new Set(), [{ id: "2024", name: "2024" }, { id: "2024", name: "2024" }]);
+    expect(bases.filter((b) => b.id === "2024")).toHaveLength(1);
+  });
+  it("an empty base has no last-seen time", () => {
+    const empty = groupBases([], new Set(), roster).find((b) => b.id === "2024")!;
+    expect(baseLastSeenMs(empty)).toBeNull();
+  });
+});
+
+describe("stableRosterBases", () => {
+  const a = [{ id: "2012", name: "2012" }, { id: "2024", name: "2024" }];
+  it("keeps the previous array when the content is unchanged", () => {
+    expect(stableRosterBases(a, [{ id: "2012", name: "2012" }, { id: "2024", name: "2024" }])).toBe(a);
+  });
+  it("takes the new array when an id, a name, the order or the length changed", () => {
+    for (const next of [
+      [{ id: "2012", name: "2012" }, { id: "2023", name: "2024" }],
+      [{ id: "2012", name: "2012" }, { id: "2024", name: "Spare" }],
+      [{ id: "2024", name: "2024" }, { id: "2012", name: "2012" }],
+      [{ id: "2012", name: "2012" }],
+      [],
+    ]) expect(stableRosterBases(a, next)).toBe(next);
   });
 });
 

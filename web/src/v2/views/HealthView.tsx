@@ -6,7 +6,7 @@ import type { HistPoint } from "../history";
 import type { FleetData } from "../useFleetData";
 import { useHistory } from "../useHistory";
 import { healthSummary, healthBoardOrder, packStatus, type PackStatus } from "../model/health";
-import type { Base, BasePack, BaseStatus } from "../fleet";
+import { groupBases, type Base, type BasePack, type BaseStatus } from "../fleet";
 import { Bar, StatTile, Chip } from "../components/Atoms";
 import { Ago } from "../../components/Ago";
 import { Sparkline } from "../components/Sparkline";
@@ -153,6 +153,21 @@ function BoardRow({ item, connected, points, unit }: {
   );
 }
 
+/** A base the phone's roster lists that has no packs: one muted line under the board. It has
+ *  no pack, so it is in no summary tile. */
+function EmptyBaseRow({ base }: { base: Base }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px",
+      borderBottom: "1px solid var(--border)", color: "var(--text-4)" }}>
+      {/* Left-aligned: on a phone the board scrolls sideways, and a chip pushed to the far
+          right would sit off screen. */}
+      <span className="mono" style={{ fontSize: 12, whiteSpace: "nowrap" }}>Base {base.id}</span>
+      <span style={{ whiteSpace: "nowrap" }}><Chip tone="var(--text-4)">NO BATTERIES</Chip></span>
+      <span className="mono" style={{ fontSize: 11, whiteSpace: "nowrap" }}>0% · disconnected</span>
+    </div>
+  );
+}
+
 export function HealthView({ data, heroBase, unit, mobile }: {
   data: FleetData; heroBase: Base | null; unit: TempUnit; mobile: boolean;
 }) {
@@ -168,6 +183,11 @@ export function HealthView({ data, heroBase, unit, mobile }: {
   const board = useMemo(
     () => healthBoardOrder(data.items, data.staleAddrs), [data.items, data.staleAddrs]);
 
+  // Roster bases with no packs (GET /web/bases), in fleet order.
+  const emptyBases = useMemo(
+    () => groupBases(data.items, data.staleAddrs, data.rosterBases).filter((b) => b.empty),
+    [data.items, data.staleAddrs, data.rosterBases]);
+
   const heroReadyAtMs = heroBase ? baseReadyAtMs(heroBase) : null;
 
   const boardTable = (
@@ -177,6 +197,7 @@ export function HealthView({ data, heroBase, unit, mobile }: {
         <BoardRow key={item.address} item={item} connected={!data.staleAddrs.has(item.address)}
           points={history.get(item.address)} unit={unit} />
       ))}
+      {emptyBases.map((b) => <EmptyBaseRow key={b.id} base={b} />)}
     </div>
   );
 
@@ -184,7 +205,7 @@ export function HealthView({ data, heroBase, unit, mobile }: {
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div style={{ display: "grid", gridTemplateColumns: mobile ? "1fr 1fr" : "repeat(4, 1fr)",
         gap: 12 }}>
-        <StatTile label="PACKS READY" value={`${summary.ready}/8`}
+        <StatTile label="PACKS READY" value={`${summary.ready}/${data.items.length}`}
           sub={lastKnownNote(summary.readyStale)} />
         <StatTile label="NEED RECHARGE" value={String(summary.needRecharge)}
           sub={lastKnownNote(summary.needRechargeStale)} />

@@ -341,4 +341,31 @@ class CloudJsonTest {
         assertFalse(s.contains("C8:47:80:15:07:DE"))
         assertFalse(s.contains("C8:47:80:15:62:1B"))
     }
+
+    // The server lists the roster's bases (one with no pack is a base with no batteries) and
+    // hides a pack the phone no longer has.
+    @Test fun tempConfig_carries_the_roster() {
+        val roster = dev.joely.bmsmon.model.Roster(
+            groups = listOf(dev.joely.bmsmon.model.Group("2012", "2012"), dev.joely.bmsmon.model.Group("2024", "Spare \"24\"")),
+            batteries = listOf(
+                dev.joely.bmsmon.model.Battery("c8:47:80:15:67:44", "R-12100", "2012 · A", "2012"),
+                dev.joely.bmsmon.model.Battery("C8:47:80:15:62:1B", "R-12100", "2012 · B", "2012"),
+            ),
+        )
+        val s = CloudJson.encodeTempConfig(
+            profileId = "p", t = dev.joely.bmsmon.model.TempThresholds(),
+            env = dev.joely.bmsmon.model.TempEnvelope(), unit = "F", updatedAtMs = 123L, roster = roster,
+        )
+        assertTrue(s, s.contains(
+            "\"roster\":{\"groups\":[{\"id\":\"2012\",\"name\":\"2012\"},{\"id\":\"2024\",\"name\":\"Spare \\\"24\\\"\"}]," +
+                "\"batteries\":[\"C8:47:80:15:67:44\",\"C8:47:80:15:62:1B\"]}"))
+    }
+
+    @Test fun tempConfig_without_a_roster_has_no_roster_key() {
+        val s = CloudJson.encodeTempConfig(
+            profileId = "p", t = dev.joely.bmsmon.model.TempThresholds(),
+            env = dev.joely.bmsmon.model.TempEnvelope(), unit = "F", updatedAtMs = 123L,
+        )
+        assertTrue(s, !s.contains("roster"))
+    }
 }

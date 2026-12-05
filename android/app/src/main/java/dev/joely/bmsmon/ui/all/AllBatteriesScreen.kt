@@ -169,6 +169,10 @@ fun AllBatteriesScreen(
         buildRows(state.roster, state.fleet, state.filters, state.filterBaseId,
             state.dailyDriverId, state.sortKey, state.disabled, state.nowElapsedMs)
     }
+    // A base kept without batteries has no pack row, so it gets one of its own under the packs.
+    val emptyBases = remember(state.roster, state.filters, state.filterBaseId, state.dailyDriverId) {
+        emptyBaseRows(state.roster, state.filters, state.filterBaseId, state.dailyDriverId)
+    }
 
     // Fill the page height so content is top-aligned (the HorizontalPager centers wrap-height pages).
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -241,11 +245,31 @@ fun AllBatteriesScreen(
                     onRenameGroup = { row.group?.let { g -> rosterEdit.onRenameGroup(g.id, it) } },
                 )
             }
+            items(emptyBases, key = { "base:" + it.id }) { g -> EmptyBaseRow(g.label) }
         }
         if (confirmDisconnectAll) {
             val linked = state.roster.allTargets().size - userDisconnectedCount(state.roster, state.disabled)
             ConfirmDialog(Confirmations.disconnectAll(linked), onConfirm = fleet.onDisconnectAll, onDismiss = { confirmDisconnectAll = false })
         }
+    }
+}
+
+/** A base with no pack in it: nothing to connect to, so it reads 0 % and disconnected, muted. */
+@Composable
+private fun EmptyBaseRow(label: String) {
+    val c = Bm.colors
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(c.card2)
+            .border(1.dp, c.border, RoundedCornerShape(9.dp))
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("$label base", color = c.text2, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("NO BATTERIES · DISCONNECTED", color = c.text3, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.8.sp, modifier = Modifier.padding(top = 3.dp))
+        }
+        Text("0%", color = c.text3, fontFamily = MonoFont, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

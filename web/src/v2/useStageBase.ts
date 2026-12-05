@@ -13,9 +13,10 @@ const pinCodec: Codec<StagePin | null> = { decode: decodeStagePin, encode: (v) =
 const STAGE_TICK_MS = 15_000;
 
 export interface StageBase {
-  /** Every base, daily driver first (groupBases order). */
+  /** Every base, daily driver first (groupBases order), the roster's empty bases included. */
   bases: Base[];
-  /** The base on the main stage; null only before the first fleet snapshot. */
+  /** The base on the main stage; null before the first fleet snapshot, and when no base has
+   *  a pack. Never an empty base. */
   staged: Base | null;
   /** Why it is there — "seize" drives the LOW chip, "pin" the PINNED chip + AUTO button. */
   reason: StageReason | null;
@@ -34,7 +35,10 @@ export interface StageBase {
  */
 export function useStageBase(data: FleetData, seizeThreshold: number | null): StageBase {
   const [pin, setPin] = useLocalStorage<StagePin | null>(PIN_KEY, () => null, pinCodec);
-  const bases = useMemo(() => groupBases(data.items, data.staleAddrs), [data.items, data.staleAddrs]);
+  // The roster adds the bases that have no packs: listed in the rail, never staged.
+  const bases = useMemo(
+    () => groupBases(data.items, data.staleAddrs, data.rosterBases),
+    [data.items, data.staleAddrs, data.rosterBases]);
 
   const dischargeRef = useRef<ReadonlyMap<string, number>>(new Map());
   const lastDischargeMs = useMemo(() => {

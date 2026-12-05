@@ -34,6 +34,8 @@
 //              the charger. The daily driver only when no pack has a sample time at all.
 //              Rung 5 then holds the choice, so "newest" can't flip-flop the way v1's
 //              freshest-pack fallback does (XC-2's 17.6%).
+// A base with no packs (the phone's roster lists it, GET /web/bases, but its packs are gone)
+// is never staged: every rung ignores it, and a fleet of only such bases selects nothing.
 // android's "a charging base may take over" rung is deliberately NOT ported, same as
 // share.py: the spares live on chargers, so it would hand the stage straight to them.
 import type { Base } from "../fleet";
@@ -139,8 +141,12 @@ function seizeLead(i: StageInputs): string | null {
   return lead?.id ?? null;
 }
 
-export function selectStageBase(i: StageInputs): StageSelection | null {
-  if (i.bases.length === 0) return null;
+export function selectStageBase(inputs: StageInputs): StageSelection | null {
+  // A base with no packs (a roster base whose packs are gone) has nothing to stage. It is
+  // dropped before every rung, so no pin, discharge memory or default can land on it.
+  const bases = inputs.bases.filter((b) => b.packs.length > 0);
+  if (bases.length === 0) return null;
+  const i: StageInputs = bases.length === inputs.bases.length ? inputs : { ...inputs, bases };
   const byId = new Map(i.bases.map((b) => [b.id, b] as const));
 
   // 1. SEIZE

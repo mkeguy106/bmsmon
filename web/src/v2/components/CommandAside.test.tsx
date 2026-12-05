@@ -31,3 +31,23 @@ describe("CommandAside recharge plan for a spare that is not live", () => {
     expect(html).toContain("to full · ready by");
   });
 });
+
+// A base the phone's roster lists with no packs: nothing to recharge, no SOH to band.
+describe("CommandAside with an empty base", () => {
+  const roster = [{ id: "2016", name: "2016" }, { id: "2024", name: "2024" }];
+  const aside = (items: FleetItem[]) => renderToStaticMarkup(
+    <CommandAside bases={groupBases(items, new Set(), roster)} onOpen={() => {}} todayPoints={[]} />,
+  ).replace(/<!-- -->/g, "");
+  it("counts only real packs and prints no NaN or Infinity", () => {
+    const html = aside([spare("A", { ts_ms: NOW, soh: 96 })]);
+    expect(html).toContain("Good 1");
+    expect(html).toContain("(1 pack)");
+    expect(html).not.toContain("2024");
+    expect(html).not.toMatch(/NaN|Infinity/);
+  });
+  it("renders with only empty bases", () => {
+    const html = aside([]);
+    expect(html).toContain("Nothing charging.");
+    expect(html).not.toMatch(/NaN|Infinity/);
+  });
+});

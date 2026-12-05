@@ -1101,7 +1101,7 @@ private fun GroupRow(group: BatteryGroup, isDailyDriver: Boolean, onClick: () ->
                 }
             }
             Text(
-                group.targets.joinToString("  ·  ") { shortMac(it.address) },
+                if (group.targets.isEmpty()) "No batteries" else group.targets.joinToString("  ·  ") { shortMac(it.address) },
                 color = c.text3, fontFamily = MonoFont, fontSize = 11.sp,
                 modifier = Modifier.padding(top = 3.dp),
             )

@@ -1,3 +1,4 @@
+import json
 import logging
 import time
 from datetime import datetime, timezone
@@ -220,6 +221,37 @@ async def get_alert_config(conn) -> dict | None:
     return dict(row) if row else None
 
 
+async def upsert_roster(conn, device_id: str, groups: list[dict], addresses: list[str],
+                        updated_at_ms: int) -> None:
+    """Store the phone's roster (one-way phone push, device-level). Latest-wins guarded on
+    updated_at_ms, as upsert_alert_config."""
+    await conn.execute(
+        """INSERT INTO device_roster (device_id, groups, addresses, updated_at_ms, received_at)
+           VALUES ($1, $2::jsonb, $3, $4, now())
+           ON CONFLICT (device_id) DO UPDATE SET
+             groups = EXCLUDED.groups,
+             addresses = EXCLUDED.addresses,
+             updated_at_ms = EXCLUDED.updated_at_ms,
+             received_at = now()
+           WHERE EXCLUDED.updated_at_ms >= device_roster.updated_at_ms""",
+        device_id, json.dumps(groups), addresses, updated_at_ms,
+    )
+
+
+async def get_roster(conn) -> dict | None:
+    """The newest roster across all devices: {"groups": [{"id", "name"}], "addresses": [...],
+    "updated_at_ms"}, or None while no phone has uploaded one."""
+    row = await conn.fetchrow(
+        """SELECT groups, addresses, updated_at_ms
+           FROM device_roster ORDER BY updated_at_ms DESC, received_at DESC LIMIT 1"""
+    )
+    if row is None:
+        return None
+    groups = row["groups"]
+    return {"groups": json.loads(groups) if isinstance(groups, str) else groups,
+            "addresses": list(row["addresses"]), "updated_at_ms": row["updated_at_ms"]}
+
+
 async def upsert_phone_alert(conn, low_pct: int | None, at_ms: int, by: str) -> bool:
     """Last-writer-wins by change time: the row is replaced only when `at_ms` is strictly
     newer than the stored updated_at. Returns True when this change was applied."""
@@ -291,9 +323,18 @@ async def fleet_snapshot(conn) -> list[dict]:
     PK's (address, ts) prefix (SRV-15 — formerly the samples_addr_ts secondary) instead
     of a DISTINCT ON scan across every monthly partition ever created. The INNER lateral
     join keeps the old semantics: a battery row with no real telemetry yet (or a pack
-    with only link-event rows) does not appear."""
+    with only link-event rows) does not appear.
+
+    A pack the phone has removed from its roster is left out: one that is absent from the
+    newest device_roster and whose latest row is older than that roster. A pack still
+    reporting after it always shows, so a wrong roster can never hide live data. With no
+    roster (an older app) every pack shows."""
     rows = await conn.fetch(
-        """SELECT
+        """WITH roster AS (
+              SELECT addresses, updated_at_ms FROM device_roster
+              ORDER BY updated_at_ms DESC, received_at DESC LIMIT 1
+           )
+           SELECT
               s.device_id, s.address, s.ts_ms, s.ts, s.state, s.soc, s.current_a, s.power_w,
               s.voltage_v, s.temp_c, s.mosfet_temp_c, s.soh, s.full_charge_ah, s.remaining_ah,
               s.cycles, s.cell_min_v, s.cell_max_v, s.regen, s.link_event,
@@ -309,6 +350,11 @@ async def fleet_snapshot(conn) -> list[dict]:
               ORDER BY s.ts DESC
               LIMIT 1
            ) s ON true
+           WHERE NOT EXISTS (
+              SELECT 1 FROM roster r
+              WHERE upper(b.address) <> ALL (r.addresses)
+                AND s.ts < to_timestamp(r.updated_at_ms::float8 / 1000.0)
+           )
            ORDER BY b.address"""
     )
     return [dict(r) for r in rows]

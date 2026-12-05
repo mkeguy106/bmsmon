@@ -2,6 +2,7 @@ package dev.joely.bmsmon.cloud
 
 import dev.joely.bmsmon.model.PhoneAlertLocal
 import dev.joely.bmsmon.model.RangeParams
+import dev.joely.bmsmon.model.Roster
 import dev.joely.bmsmon.model.SocEstimate
 import dev.joely.bmsmon.model.TempEnvelope
 import dev.joely.bmsmon.model.TempThresholds
@@ -141,6 +142,7 @@ object CloudJson {
         seizeSoc: Int? = null, alertsOn: Boolean? = null,
         ranges: Map<String, RangeParams>? = null,
         phoneAlert: PhoneAlertLocal? = null,
+        roster: Roster? = null,
     ): String {
         val cfg =
             TempConfigJson(
@@ -158,6 +160,9 @@ object CloudJson {
                         r.whPerMile.lo, r.whPerMile.hi,
                         r.learnedDays, r.updatedMs,
                     )
+                },
+                roster = roster?.let { r ->
+                    RosterJson(r.groups.map { RosterGroupJson(it.id, it.name) }, r.batteries.map { it.address.uppercase() })
                 },
             )
         val text = json.encodeToString(TempConfigJson.serializer(), cfg)
@@ -200,7 +205,16 @@ data class TempConfigJson(
     // Learned discharge-range parameter bands, one row per pack (2026-07-11 design). Optional —
     // an older app pushing a temp-only body must keep validating server-side.
     val ranges: List<RangeConfigJson>? = null,
+    // The roster: every base (with or without packs) and every pack the phone still has. The
+    // server lists the bases and hides a pack that is gone from here and has stopped reporting.
+    val roster: RosterJson? = null,
 )
+
+@Serializable
+data class RosterGroupJson(val id: String, val name: String)
+
+@Serializable
+data class RosterJson(val groups: List<RosterGroupJson>, val batteries: List<String>)
 
 /** One pack's learned discharge-range bands, riding the one-way config push (latest-wins). */
 @Serializable

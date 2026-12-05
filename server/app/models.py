@@ -1,4 +1,5 @@
 import math
+import re
 from typing import Annotated, Any, TypeVar
 
 from pydantic import (
@@ -270,6 +271,10 @@ class TempConfigBody(BaseModel):
     # a 422 (the phone re-POSTs or deletes on 4xx). Absent = no change; null = OFF.
     phone_low_pct: Any = None
     phone_low_pct_changed_ms: Any = None
+    # The phone's roster: {"groups": [{"id", "name"}], "batteries": [address, ...]}. Raw here
+    # and validated in the router (valid_roster): an invalid one is ignored, never a 422.
+    # Absent = no change (an older app).
+    roster: Any = None
 
 
 class NoteBody(BaseModel):
@@ -378,6 +383,44 @@ class ShareCreateResponse(BaseModel):
 
 
 PHONE_LOW_PCT_CHOICES = tuple(range(10, 100, 5))
+
+
+ROSTER_MAX_GROUPS = 64
+ROSTER_MAX_BATTERIES = 256
+_ROSTER_TEXT_MAX = 64
+_ROSTER_ADDRESS = re.compile(r"^[!-~]{1,32}$")
+
+
+def _roster_text(v: object) -> bool:
+    return type(v) is str and 0 < len(v) <= _ROSTER_TEXT_MAX and "\x00" not in v
+
+
+def valid_roster(raw: object) -> tuple[list[dict], list[str]] | None:
+    """The phone's roster as (groups, addresses), or None when it is not usable. Groups are
+    [{"id", "name"}] with unique ids; addresses follow the ingest rule and are upper-cased
+    and de-duplicated. All or nothing: one bad entry rejects the roster, because a roster
+    with an entry missing would hide a pack or a base the phone still has."""
+    if not isinstance(raw, dict):
+        return None
+    groups, batteries = raw.get("groups"), raw.get("batteries")
+    if not isinstance(groups, list) or not isinstance(batteries, list):
+        return None
+    if len(groups) > ROSTER_MAX_GROUPS or len(batteries) > ROSTER_MAX_BATTERIES:
+        return None
+    out_groups: list[dict] = []
+    for g in groups:
+        if not isinstance(g, dict) or not _roster_text(g.get("id")) or not _roster_text(g.get("name")):
+            return None
+        out_groups.append({"id": g["id"], "name": g["name"]})
+    if len({g["id"] for g in out_groups}) != len(out_groups):
+        return None
+    addresses: list[str] = []
+    for a in batteries:
+        if type(a) is not str or not _ROSTER_ADDRESS.match(a):
+            return None
+        if a.upper() not in addresses:
+            addresses.append(a.upper())
+    return out_groups, addresses
 
 
 def valid_phone_low_pct(v: object) -> bool:

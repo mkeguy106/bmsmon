@@ -9,12 +9,16 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import dev.joely.bmsmon.BmsApp
+import dev.joely.bmsmon.model.DEFAULT_ROSTER
+import dev.joely.bmsmon.model.batteryAt
+import dev.joely.bmsmon.model.removeBattery
 import dev.joely.bmsmon.wifi.WifiControl
 import dev.joely.bmsmon.wifi.WifiRoles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import dev.joely.bmsmon.wifi.WifiOp
 import dev.joely.bmsmon.wifi.parseWifiOp
 
@@ -31,6 +35,9 @@ import dev.joely.bmsmon.wifi.parseWifiOp
  * `--es op lock-off` turns locked mode off (the way out if the phone-unlock prompt cannot run).
  *
  * `--es op wifi-roles|wifi-join|wifi-status` drive the Wi-Fi keeper ([handleWifi]).
+ *
+ * `--es op remove-battery --es address <MAC>` removes a pack from the roster, as the list's own
+ * "Remove battery" does (its base stays, with no batteries if that was its last pack).
  */
 class AgentSessionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -39,6 +46,8 @@ class AgentSessionReceiver : BroadcastReceiver() {
             intent.getStringExtra("role"), intent.getStringExtra("ssid"),
         )
         if (wifiOp != null) return handleWifi(context, wifiOp)
+        val rosterOp = parseRosterOp(intent.getStringExtra("op"), intent.getStringExtra("address"))
+        if (rosterOp != null) return handleRoster(context, rosterOp)
         val minutes = if (intent.hasExtra("minutes")) intent.getIntExtra("minutes", 0) else null
         when (val op = parseAgentOp(intent.getStringExtra("op"), minutes)) {
             is AgentOp.Start -> {
@@ -79,6 +88,41 @@ class AgentSessionReceiver : BroadcastReceiver() {
                 }
             }
             null -> Log.w(TAG, "ignored: unknown op")
+        }
+    }
+
+    /** Roster ops: DataStore work, so off the main thread under [goAsync]. */
+    private fun handleRoster(context: Context, op: RosterOp) {
+        val app = context.applicationContext as BmsApp
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                when (op) {
+                    is RosterOp.Remove -> {
+                        val p = app.settings.load()
+                        val roster = p.roster ?: DEFAULT_ROSTER
+                        if (roster.batteryAt(op.address) == null) {
+                            Log.w(TAG, "remove-battery ignored: ${op.address} is not in the roster")
+                        } else {
+                            val next = roster.removeBattery(op.address)
+                            app.settings.setRoster(next)
+                            app.settings.setDisabled(
+                                (p.disabledAddrs ?: emptySet()).filterNot { it.equals(op.address, ignoreCase = true) }.toSet(),
+                            )
+                            // On the main thread, where the app itself edits the roster.
+                            withContext(Dispatchers.Main) { app.engine.setRoster(next) }
+                            // A running app repeats the removal on its own state (and queues the
+                            // roster upload); with no app up, the next start loads what was saved.
+                            RosterRequests.requestRemove(op.address)
+                            Log.i(TAG, "removed ${op.address} from the roster (${next.batteries.size} packs left)")
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "roster op failed", t)
+            } finally {
+                pending.finish()
+            }
         }
     }
 

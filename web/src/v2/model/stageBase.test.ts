@@ -261,3 +261,44 @@ describe("pin storage + selection equality", () => {
     expect(sameSelection(null, null)).toBe(true);
   });
 });
+
+// A base the phone's roster lists with no packs (GET /web/bases) is shown in the rail, but
+// there is nothing to put on the stage.
+describe("selectStageBase with empty bases", () => {
+  const roster = (...ids: string[]) => ids.map((id) => ({ id, name: id }));
+  const inputs = (
+    items: FleetItem[], ids: string[], o: Partial<Omit<StageInputs, "bases">> & { stale?: string[] } = {},
+  ): StageInputs => {
+    const { stale = [], ...rest } = o;
+    return {
+      bases: groupBases(items, new Set(stale), roster(...ids)), seizeThreshold: 30, pin: null,
+      lastDischargeMs: new Map(), sticky: null, nowMs: NOW, ...rest,
+    };
+  };
+  const idle16 = [pack("2016A", "2016"), pack("2016B", "2016")];
+
+  it("ignores a pin on an empty base", () => {
+    const sel = selectStageBase(inputs(idle16, ["2016", "2024"], { pin: { baseId: "2024", atMs: NOW - 60_000 } }));
+    expect(sel).toEqual({ baseId: "2016", reason: "default" });
+  });
+  it("never defaults to an empty base, even the daily driver sorted first", () => {
+    // Nothing fresh and no pack with a sample time, so the last-resort rung decides.
+    const i = inputs(idle16.map((p) => ({ ...p, ts_ms: NaN })), ["2012", "2016"], { stale: ["2016A", "2016B"] });
+    expect(i.bases[0]).toMatchObject({ id: "2012", empty: true });
+    expect(selectStageBase(i)).toEqual({ baseId: "2016", reason: "default" });
+  });
+  it("an empty base's discharge memory does not keep a low pack elsewhere from seizing", () => {
+    const low = [pack("2016A", "2016", { soc: 12 }), pack("2016B", "2016")];
+    const i = inputs(low, ["2016", "2024"], { lastDischargeMs: new Map([["2024", NOW - 60_000]]) });
+    expect(selectStageBase(i)).toEqual({ baseId: "2016", reason: "seize" });
+  });
+  it("an empty base is never held or parked on", () => {
+    const i = inputs(idle16, ["2016", "2024"], {
+      lastDischargeMs: new Map([["2024", NOW - 60_000]]), sticky: "2024",
+    });
+    expect(selectStageBase(i)).toEqual({ baseId: "2016", reason: "default" });
+  });
+  it("selects nothing when only empty bases exist", () => {
+    expect(selectStageBase(inputs([], ["2012", "2024"], { pin: { baseId: "2024", atMs: NOW } }))).toBeNull();
+  });
+});

@@ -94,6 +94,7 @@ async def groups(_key=Depends(require_api_key), pool=Depends(get_pool)):
     """
     async with pool.acquire() as conn:
         fleet = await q.fleet_snapshot(conn)
+        roster = await q.get_roster(conn)
 
     now_ms = int(time.time() * 1000)
     by_base: dict[str, list[dict]] = {}
@@ -131,7 +132,17 @@ async def groups(_key=Depends(require_api_key), pool=Depends(get_pool)):
             "connected": any(p["connected"] for p in packs),
             "last_seen_ms": last_seen or None,
             "packs": jsonable(packs),
+            "empty": False,
         })
+
+    # A base in the phone's roster with no pack: the chair is kept, its batteries are gone.
+    for g in (roster or {}).get("groups", []):
+        if g["id"] not in by_base:
+            out.append({
+                "id": g["id"], "label": f"Base {g['id']}", "status": "offline",
+                "eta_full_min": None, "connected": False, "last_seen_ms": None,
+                "packs": [], "empty": True,
+            })
 
     out.sort(key=lambda g: (g["id"] != DAILY_DRIVER_BASE, g["id"]))
     return JSONResponse(

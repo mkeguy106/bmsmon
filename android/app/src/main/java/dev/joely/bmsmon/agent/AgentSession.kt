@@ -37,6 +37,31 @@ object LockRequests {
     fun requestOff() { _off.tryEmit(Unit) }
 }
 
+/** A roster edit over adb: `--es op remove-battery --es address <MAC>`. */
+sealed interface RosterOp {
+    data class Remove(val address: String) : RosterOp
+}
+
+private val MAC = Regex("^[0-9A-F]{2}(:[0-9A-F]{2}){5}$")
+
+/** `remove-battery` with a whole MAC (any case, upper-cased here); anything else is null. */
+fun parseRosterOp(op: String?, address: String?): RosterOp? {
+    if (op != "remove-battery") return null
+    val a = address?.trim()?.uppercase() ?: return null
+    return if (MAC.matches(a)) RosterOp.Remove(a) else null
+}
+
+/**
+ * `op remove-battery` reaches a running app here (the ViewModel collects it and removes the pack
+ * the way the list's own "Remove battery" does); the receiver also persists the roster and hands
+ * it to the engine, so a headless service drops the pack too.
+ */
+object RosterRequests {
+    private val _remove = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val remove: kotlinx.coroutines.flow.SharedFlow<String> = _remove
+    fun requestRemove(address: String) { _remove.tryEmit(address) }
+}
+
 /** `start` with missing or < 1 minutes means [AGENT_DEFAULT_MIN]; more than [AGENT_MAX_MIN] clamps. Anything else is ignored (null). */
 fun parseAgentOp(op: String?, minutes: Int?): AgentOp? = when (op) {
     "start" -> AgentOp.Start(

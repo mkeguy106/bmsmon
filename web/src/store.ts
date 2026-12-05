@@ -55,8 +55,19 @@ export function createStore() {
   return {
     getFleet: () => fleet,
     getVersion: () => version,
+    /** A snapshot is the server's whole set of packs: it merges every pack it lists (through
+     *  the ts-guard above) and drops every stored pack it does not, e.g. one the phone
+     *  removed from its roster. An EMPTY snapshot drops nothing: it is more likely a hiccup
+     *  than a fleet with no packs, and blanking the page on it would cost every last-known
+     *  reading. */
     applySnapshot(items: FleetItem[]) {
       items.forEach((i) => merge(i, i));
+      if (items.length > 0) {
+        const listed = new Set(items.map((i) => i.address));
+        for (const address of Object.keys(fleet)) {
+          if (!listed.has(address)) delete fleet[address];
+        }
+      }
       notify();
     },
     applySample(s: Sample) {

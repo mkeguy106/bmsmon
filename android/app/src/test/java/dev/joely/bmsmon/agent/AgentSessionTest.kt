@@ -100,4 +100,23 @@ class AgentSessionTest {
         AgentSession.end()
         assertNull(AgentSession.takeRotation())
     }
+
+    @Test fun removeBatteryParsesAMacInAnyCase() {
+        assertEquals(RosterOp.Remove("C8:47:80:15:07:DE"), parseRosterOp("remove-battery", "c8:47:80:15:07:de"))
+        assertEquals(RosterOp.Remove("C8:47:80:15:07:DE"), parseRosterOp("remove-battery", " C8:47:80:15:07:DE "))
+    }
+
+    @Test fun removeBatteryNeedsAWholeMac() {
+        assertNull(parseRosterOp("remove-battery", null))
+        assertNull(parseRosterOp("remove-battery", ""))
+        assertNull(parseRosterOp("remove-battery", "C8:47:80:15:07"))
+        assertNull(parseRosterOp("remove-battery", "C8:47:80:15:07:DE:01"))
+        assertNull(parseRosterOp("remove-battery", "2024 · A"))
+        assertNull(parseRosterOp("remove-battery", "*"))
+    }
+
+    @Test fun otherOpsAreNotRosterOps() {
+        assertNull(parseRosterOp("start", "C8:47:80:15:07:DE"))
+        assertNull(parseRosterOp(null, "C8:47:80:15:07:DE"))
+    }
 }
