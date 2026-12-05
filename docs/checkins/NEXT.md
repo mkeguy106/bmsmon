@@ -73,6 +73,9 @@ two packs: each BMS balances only its own cells.
   Lag 154 s / 0.34 Ah, flat against 11-16. B's counter ended below 105 instead of at the 120 Ah
   ceiling only because the BMS had re-anchored it the day before
   (`docs/calibration-checkin-2026-11-26.md`).
+- **2026-12-05 charge: a fourth miss in a row.** 2012-B peaked at 13.999 V (cell max 3.522 V), its
+  counter left at 117.23 Ah; 2012-A peaked at 14.377 V (cell max 3.619 V) and clamped to 105.
+  Lag 139 s / 0.31 Ah. Flat since 11-16.
 - **Query:** `min(ts) filter (where voltage_v >= 13.7)` per address per charge night, over
   `state = 'Charging'` rows (worked example in the 2026-11-12 session).
 
@@ -119,6 +122,9 @@ episodes. The owner will run base 2012 down to about 20 % a few times to supply 
   12.889 V with a true 25.8 Ah (24.6 %); the table said 21 %. October's post-re-anchor charge had
   the table 3–4 points high at 12.97–12.99 V, so nothing was changed. The owner is running the
   base down again (about 20 %, one hour of rest, then a full charge).
+- **Second run, 2026-12-05** (`docs/calibration-checkin-2026-12-05.md`): stopped at ~35 %, so not
+  below 12.97 V. After a 67 min rest the table read 37 % at 13.047 V against a true 34.8 % (2012-A)
+  and 35 % at 13.027 V against at most 36.8 % (2012-B). The low end still rests on one run.
 - **Done when:** at least two clean rests below 12.97 V are in the cloud data and the table's low
   end is re-fit or confirmed.
 
@@ -158,6 +164,25 @@ SOC" in `CLAUDE.md`). Installed while both 2012 packs were mid BMS re-anchor, so
 - **Watch 2012-B after that charge:** its counter ended at 94.76 Ah on a full pack, so the base
   reads about 10 points low. It should recover within one or two full charges. If it does not,
   decide whether a taper-ended charge may set the lower pack to full.
+- **2026-12-05, second full charge** (`docs/calibration-checkin-2026-12-05.md`):
+  - *Drain model:* real drift 2.93 Ah/day (A) and 2.61 (B) over 8.6 days against the seed 2.5. On
+    the drain alone A would have read 38 % at a true 35 %.
+  - *No rate was learned.* A time sync set the phone's clock back a few seconds at 08:59:55Z,
+    inside the charge; the frame after it read as a gap and invalidated the charge for both packs
+    (`ahPerDay` is still empty in the phone's store). Such steps show in prod as frames 0.85 s
+    apart, seven times from 2026-11-20 to 12-05. Fixed in `followCharge` (a step back of up to
+    `CHARGE_GAP_MS` no longer invalidates). **Check at the next full charge of base 2012** that
+    `est_remaining_ah` then falls below the counter at the learned rate, not 2.50 Ah/day.
+  - *Charge ETA:* 55–65 min long on A and 75–80 on B from plug-in to the last minutes, all of it
+    the estimate's 7–9 Ah error at the start (the formula fell minute for minute). In the last six
+    minutes it climbed to 148 / 199 min as the current fell. Fixed: capped at 18 min from 13.70 V.
+  - *Why the estimate was low:* A, a first voltage correction in the steep band on 12-01 (now needs
+    20 points there); B, its counter had been left at 94.76 Ah on a full pack.
+  - *Counter ceiling:* field-checked on 2012-A. Its counter pinned at 120 Ah at 11:13:27Z and the
+    estimate kept rising for the last 79 min. The spare-charge check above still stands.
+  - *2012-B recovered:* its counter ended at 117.23 Ah, correction 12.23 Ah, estimate 99 %.
+- **Installed 2026-12-05 16:15Z:** the three fixes from that charge (steep-band margin, ETA cap,
+  clock step). None is field-checked yet.
 - **Done when:** two full charges are in, the learned rate matches SQL within 0.5 Ah/day, and the
   ETA decision is made.
 

@@ -1064,7 +1064,11 @@ JVM-tested module `model/SocEstimate.kt` (no Android imports, no clock); the eng
   13.02 V as 53 % where the truth is ~35 %. **Never fit this table to `remaining_ah`.** Tight (±2) below
   13.12 V and from 13.20 V; 13.12–13.18 V is the steep middle (20 mV ≈ 10 points, p10–p90 about ±8).
   First correction only when `voltageSoc < currentEst − FIRST_VOLTAGE_MARGIN_PTS` (10, so a daily
-  driver's noise never moves it); once VOLTAGE-sourced it **follows down** on each rested reading
+  driver's noise never moves it), and only at 20 points (`STEEP_FIRST_MARGIN_PTS`) when the rested
+  voltage is in the steep middle, `STEEP_MIN_V` 13.12 V up to `STEEP_MAX_V` 13.20 V (2026-12-05: on
+  2012-A a 30-min rest at 13.161 V read 54 % against a drain estimate of 65 % and a truth of ~62;
+  the 10-point rule fired and the estimate stayed 8 points low until the next full charge, 28 % at
+  a true 35 %). A spare at 99 % on the BMS still corrects there. Once VOLTAGE-sourced it **follows down** on each rested reading
   whenever voltage is more than `FOLLOW_DOWN_MARGIN_PTS` (3) below the estimate, so a draining spare
   tracks its voltage. Voltage only ever raises the correction; post-charge surface charge reads high,
   so it cannot fire falsely.
@@ -1084,7 +1088,10 @@ JVM-tested module `model/SocEstimate.kt` (no Android imports, no clock); the eng
   whose counter is never clamped, learns the same way. Seed `SEED_DRAIN_AH_PER_DAY` 2.5 until the
   first learn. A drain-only estimate reports source `COUNTER` (no `~`) and uploads as `est_*`.
   - Not learned (the anchor still moves): a charge first seen already charging, or with two frames
-    more than `CHARGE_GAP_MS` (2 min) apart; an interval under 1 day or over 14; a rate outside
+    more than `CHARGE_GAP_MS` (2 min) apart on the wall clock, in either direction (a time sync
+    sets the phone's clock back a few seconds about every two days; that frame counts as the next
+    one with no Ah of its own, since 2026-12-05, when one such step inside base 2012's charge cost
+    both packs their first learn); an interval under 1 day or over 14; a rate outside
     0–8 Ah/day; after an unseen charge that did not clamp. A pause inside a charge keeps counting;
     any discharge starts the count again. The charge's Ah are `current × time between frames`,
     held in memory (`ChargeSeg`), so an app restart mid-charge costs that charge's lesson.
@@ -1100,7 +1107,11 @@ JVM-tested module `model/SocEstimate.kt` (no Android imports, no clock); the eng
     (`estSource != null`) `estimateChargeMinutes(estimated = true)` is
     `(full − estimated Ah) / live current + TAPER_EXTRA_MIN` (2.5 min), with **no learned tail**, and
     at most `TAPER_CAP_MIN` (5) once the charger is on its taper (≥ 13.90 V under 3 A, where a
-    falling current would stretch it). Basis, 30 full charges of both 2012 packs 2026-09…11: the
+    falling current would stretch it), and at most `KNEE_CAP_MIN` (18) from `KNEE_MIN_V` 13.70 V at
+    any current (2026-12-05: over 34 taper-ended charges the end came 9.1–17.3 min after the first
+    frame at 13.70 V; without it an estimate 8–10 Ah low read 148 and 199 min with 3 min left as the
+    current fell). The figure is only as good as the estimate: that night it ran 55–80 min long from
+    plug-in because the estimate started 7–9 Ah low. Basis, 30 full charges of both 2012 packs 2026-09…11: the
     last 10.5 Ah took 80.2–84.3 min against 78.3–80.8 at the bulk current, the last 2.1 Ah 17.6–20.0
     against 15.6–16.2. The learned tail (~70 min) is the time the raw counter spends above 98 %
     while the charger puts the drift back; added to an estimate that already counts the drift it
@@ -1200,7 +1211,9 @@ JVM-tested module `model/SocEstimate.kt` (no Android imports, no clock); the eng
   the owner is repeating it (`docs/checkins/NEXT.md`, "Rest-voltage → SOC table: measure below 12.97 V").
   On a spare shelved since July the table read between right and 6 points high at 13.06 V (base
   2016's first charge, `docs/calibration-checkin-2026-11-26-base-2016.md`); not refitted on one charge.
-  Table, 12.90 V floor, 13.30 V cutoff and the 10/3 margins all live in `SocEstimate.kt`.
+  At 13.03–13.05 V after a 67 min rest it was within 2 points on both 2012 packs (2026-12-05,
+  `docs/calibration-checkin-2026-12-05.md`).
+  Table, 12.90 V floor, 13.30 V cutoff, the steep band and the 10/20/3 margins all live in `SocEstimate.kt`.
 
 **Temperature monitoring:** a vertical temperature gauge (`ui/gauge/TempGauge.kt`) sits beside the
 SOC ring on the stage (toggle + L/R position in settings), plus a `TEMP` stat tile. Thresholds are
