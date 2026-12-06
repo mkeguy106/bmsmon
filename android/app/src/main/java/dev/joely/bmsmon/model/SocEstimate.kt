@@ -39,6 +39,17 @@ const val STEEP_FIRST_MARGIN_PTS = 20f
 const val SEED_DRAIN_AH_PER_DAY = 2.5f
 /** The drain stops growing this long after the anchor (longest real gap between full charges: 9 days). */
 const val MAX_DRAIN_DAYS = 14f
+/** The drain of a parked base (one that is not the daily driver) until its own rate is learned.
+ *  Base 2016, parked 151 days (2026-06-28 -> 11-26), took 57-60 Ah per pack to refill: ~0.4 Ah/day. */
+const val SEED_PARKED_AH_PER_DAY = 0.4f
+/** A parked interval shorter than this holds too little drain to measure (0.4 Ah/day). */
+const val MIN_PARKED_LEARN_DAYS = 7f
+const val MAX_PARKED_AH_PER_DAY = 2f
+/** Parked this long, a pack's voltage has fully relaxed: the steep band's doubled margin, there
+ *  for a short rest that reads low, no longer applies. */
+const val PARKED_SETTLED_MS = 24 * 3_600_000L
+/** A rate is learned only from an interval spent (all but this share) in one role. */
+private const val ROLE_MIXED_SHARE = 0.05f
 const val DRAIN_EMA_ALPHA = 0.5f
 /** A shorter interval gives too noisy a rate to learn from. */
 const val MIN_DRAIN_LEARN_DAYS = 1f
@@ -71,6 +82,8 @@ data class EstReading(
     val soc: Float,
     /** The BMS's pending correction to its own counter (Ah); negative while it is lowering it. */
     val pendingAh: Float = 0f,
+    /** Whether the pack's base is parked (not the daily driver) at this reading. */
+    val parked: Boolean = false,
 )
 
 /**
@@ -80,8 +93,21 @@ data class EstReading(
  * null means no drain is subtracted. [ahPerDay] is the learned rate; null means the seed.
  * [anchorRawAh] is the raw counter at the anchor, kept only to learn the next rate from how far
  * the counter then falls; null when that fall is no longer known.
+ *
+ * That rate is the daily driver's (its electronics on all day, the phone charging from it). A
+ * parked base loses far less, at [parkedAhPerDay] (null means [SEED_PARKED_AH_PER_DAY]). So the
+ * time since the anchor is split by role: [parkedMs] is the parked time already closed and
+ * [parkedSinceMs] the start of the parked span still open (null while the pack is on the daily
+ * driver; it may lie before the anchor). [parkedMs] null marks a state saved before roles existed.
  */
-data class DrainModel(val anchorAtMs: Long? = null, val ahPerDay: Float? = null, val anchorRawAh: Float? = null)
+data class DrainModel(
+    val anchorAtMs: Long? = null,
+    val ahPerDay: Float? = null,
+    val anchorRawAh: Float? = null,
+    val parkedAhPerDay: Float? = null,
+    val parkedMs: Long? = null,
+    val parkedSinceMs: Long? = null,
+)
 
 /** One wall charge being followed, to learn the drain rate from the Ah it delivers. In memory only. */
 data class ChargeSeg(
@@ -143,12 +169,44 @@ fun estPersistWorthy(prev: EstPackState, next: EstPackState): Boolean =
 
 private const val DAY_MS = 86_400_000f
 
-/** Ah of standby drain the counter has missed since the anchor, at [tsMs]. 0 with no anchor. */
+/** Ms the pack has spent parked between the anchor and [tsMs]. 0 with no anchor. */
+private fun parkedMsAt(d: DrainModel, tsMs: Long): Long {
+    val anchor = d.anchorAtMs ?: return 0L
+    val total = (tsMs - anchor).coerceAtLeast(0L)
+    val open = d.parkedSinceMs?.let { (tsMs - max(it, anchor)).coerceAtLeast(0L) } ?: 0L
+    return ((d.parkedMs ?: 0L) + open).coerceIn(0L, total)
+}
+
+/**
+ * Ah of standby drain the counter has missed since the anchor, at [tsMs]. 0 with no anchor. The
+ * time as daily driver drains at [DrainModel.ahPerDay] and stops growing after [MAX_DRAIN_DAYS] of
+ * it; the time parked drains at [DrainModel.parkedAhPerDay], with no stop: a parked base is not
+ * charged for months, and the estimate has to keep falling for its low-charge alert to come.
+ */
 fun drainAh(d: DrainModel, tsMs: Long): Float {
     val anchor = d.anchorAtMs ?: return 0f
-    val days = ((tsMs - anchor) / DAY_MS).coerceIn(0f, MAX_DRAIN_DAYS)
-    return (d.ahPerDay ?: SEED_DRAIN_AH_PER_DAY) * days
+    val total = (tsMs - anchor).coerceAtLeast(0L)
+    val parked = parkedMsAt(d, tsMs)
+    val driverDays = ((total - parked) / DAY_MS).coerceAtMost(MAX_DRAIN_DAYS)
+    return (d.ahPerDay ?: SEED_DRAIN_AH_PER_DAY) * driverDays +
+        (d.parkedAhPerDay ?: SEED_PARKED_AH_PER_DAY) * (parked / DAY_MS)
 }
+
+/**
+ * This model with the pack's role at [tsMs] folded in. A state saved before roles existed and
+ * found parked is taken as parked since its anchor: it was not driven, or it would be the daily
+ * driver (a spare is moved for a minute or two at most).
+ */
+private fun DrainModel.withRole(parked: Boolean, tsMs: Long): DrainModel = when {
+    parkedMs == null -> copy(parkedMs = 0L, parkedSinceMs = if (parked) anchorAtMs ?: tsMs else null)
+    parked && parkedSinceMs == null -> copy(parkedSinceMs = tsMs)
+    !parked && parkedSinceMs != null -> copy(parkedMs = parkedMsAt(this, tsMs), parkedSinceMs = null)
+    else -> this
+}
+
+/** Anchored at [tsMs] with the counter at [rawAh]: the split by role starts over. */
+private fun DrainModel.anchored(tsMs: Long, rawAh: Float): DrainModel =
+    copy(anchorAtMs = tsMs, anchorRawAh = rawAh, parkedMs = 0L)
 
 /**
  * The drain model after a full charge ending at [endMs] with the raw counter at [endRawAh]:
@@ -158,22 +216,33 @@ fun drainAh(d: DrainModel, tsMs: Long): Float {
  * No held correction enters into it, so a pack whose counter is never clamped to full learns the
  * same rate. Not learned from a charge with unseen Ah, without a previous anchor and its counter
  * value, over under a day, or when the rate comes out implausible.
+ *
+ * The interval teaches the rate of the role the pack held through it: the daily driver's when it
+ * was (all but) never parked, the parked rate when it was (all but) always parked and for at least
+ * [MIN_PARKED_LEARN_DAYS], and neither when it was split between the two.
  */
 private fun DrainModel.afterFullCharge(seg: ChargeSeg?, endRawAh: Float, endMs: Long): DrainModel {
     val anchor = anchorAtMs
     val anchorRaw = anchorRawAh
     var rate = ahPerDay
-    if (seg != null && seg.valid && anchor != null && anchorRaw != null) {
-        val days = (seg.startMs - anchor) / DAY_MS
-        if (days >= MIN_DRAIN_LEARN_DAYS && days <= MAX_DRAIN_DAYS) {
-            val drift = seg.ahIn - (anchorRaw - seg.startRawAh)
-            val measured = drift / days
-            if (measured.isFinite() && measured >= 0f && measured <= MAX_DRAIN_AH_PER_DAY) {
-                rate = rate?.let { it + DRAIN_EMA_ALPHA * (measured - it) } ?: measured
+    var parkedRate = parkedAhPerDay
+    if (seg != null && seg.valid && anchor != null && anchorRaw != null && seg.startMs > anchor) {
+        val span = seg.startMs - anchor
+        val days = span / DAY_MS
+        val parkedShare = parkedMsAt(this, seg.startMs) / span.toFloat()
+        val measured = (seg.ahIn - (anchorRaw - seg.startRawAh)) / days
+        fun blend(old: Float?) = old?.let { it + DRAIN_EMA_ALPHA * (measured - it) } ?: measured
+        if (measured.isFinite() && measured >= 0f) {
+            if (parkedShare <= ROLE_MIXED_SHARE) {
+                if (days >= MIN_DRAIN_LEARN_DAYS && days <= MAX_DRAIN_DAYS && measured <= MAX_DRAIN_AH_PER_DAY) {
+                    rate = blend(rate)
+                }
+            } else if (parkedShare >= 1f - ROLE_MIXED_SHARE) {
+                if (days >= MIN_PARKED_LEARN_DAYS && measured <= MAX_PARKED_AH_PER_DAY) parkedRate = blend(parkedRate)
             }
         }
     }
-    return DrainModel(anchorAtMs = endMs, ahPerDay = rate, anchorRawAh = endRawAh)
+    return copy(ahPerDay = rate, parkedAhPerDay = parkedRate).anchored(endMs, endRawAh)
 }
 
 /**
@@ -306,7 +375,9 @@ private fun clampedToFull(r: EstReading): Boolean = abs(r.remainingAh - r.fullCh
  * 4. lower bound on any non-charging reading above full + 0.5 Ah;
  * 5. rest tracking (zero current for 30 min, restarts on current or a > 10 min gap);
  * 6. the rested-voltage rule, only ever lowering the estimate; a first correction needs a gap of
- *    10 points, 20 in the table's steep middle (13.12-13.20 V), and then follows down at 3.
+ *    10 points, 20 in the table's steep middle (13.12-13.20 V) unless the pack has been parked
+ *    for a day or more, and then follows down at 3.
+ * Before any of them the pack's role ([EstReading.parked]) is folded into the drain model.
  * "Charging" excludes regen. A non-positive full charge or a non-finite input leaves the state
  * alone except [EstPackState.lastTsMs].
  *
@@ -328,7 +399,7 @@ fun stepEstimate(prev: EstPackState, r: EstReading): EstPackState {
     var taper = if (!prev.wasCharging && charging) null else prev.taperAtMs
     if (charging && r.voltageV >= TAPER_MIN_V && r.currentA < TAPER_MAX_A) taper = r.tsMs
     val seg = followCharge(prev, r, charging)
-    var s = prev.copy(taperAtMs = taper, charge = seg)
+    var s = prev.copy(taperAtMs = taper, charge = seg, drain = prev.drain.withRole(r.parked, r.tsMs))
 
     // 5 (computed here, applied below). Rest tracking.
     val prevTs = prev.lastTsMs
@@ -367,7 +438,7 @@ fun stepEstimate(prev: EstPackState, r: EstReading): EstPackState {
         // Otherwise the counter rose by an unknown amount: its fall since the anchor is lost.
         s = if (clampedToFull(r)) {
             s.withCorrection(0f, null, r.tsMs)
-                .copy(drain = s.drain.copy(anchorAtMs = r.tsMs, anchorRawAh = r.remainingAh), charge = null)
+                .copy(drain = s.drain.anchored(r.tsMs, r.remainingAh), charge = null)
         } else s.lowerBounded(r).copy(drain = s.drain.copy(anchorRawAh = null))
     }
 
@@ -382,9 +453,12 @@ fun stepEstimate(prev: EstPackState, r: EstReading): EstPackState {
     val vSoc = if (rested) voltageSoc(r.voltageV) else null
     if (vSoc != null) {
         val est = estimateOf(s, r).soc
+        // Parked for a day or more, the voltage has fully relaxed, and the table (fitted on
+        // 30-minute rests) then reads right or high, never low.
+        val settled = s.drain.parkedSinceMs?.let { r.tsMs - it >= PARKED_SETTLED_MS } == true
         val margin = when {
             s.correction.source == EstSource.VOLTAGE -> FOLLOW_DOWN_MARGIN_PTS
-            inSteepBand(r.voltageV) -> STEEP_FIRST_MARGIN_PTS
+            inSteepBand(r.voltageV) && !settled -> STEEP_FIRST_MARGIN_PTS
             else -> FIRST_VOLTAGE_MARGIN_PTS
         }
         if (vSoc < est - margin) {

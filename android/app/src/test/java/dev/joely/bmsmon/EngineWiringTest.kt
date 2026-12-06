@@ -260,7 +260,7 @@ class EngineWiringTest {
         assertTrue("regen is known before the estimator steps", regenAt in 0 until step)
         assertTrue(onPoll.contains("EstReading( tsMs = now, state = t.state, regen = regen, currentA = t.current, " +
             "voltageV = t.voltage, remainingAh = t.capacityAh, fullChargeAh = t.fullChargeAh, soc = t.soc, " +
-            "pendingAh = t.pendingAh, )"))
+            "pendingAh = t.pendingAh, parked = group?.id != stageConfig.dailyDriverId, )"))
     }
 
     // Task 4's replay runs with `seeding` set: live frames then show the raw BMS reading (never
@@ -306,5 +306,39 @@ class EngineWiringTest {
         val start = flat.substringAfter("fun start(roster: Roster,").substringBefore("suspend fun restoreFromPersisted(")
         assertTrue(start.contains("saved.socCorrections.forEach { (a, p) -> estState[a.uppercase()] = p.toPackState() }"))
         assertTrue("estimates wait for the load", start.contains("estLoaded = true"))
+    }
+
+    // The daily driver follows the base being driven (model/DailyDriver.kt), headless or not, and
+    // a pack's role (daily driver or parked) reaches the estimator with every frame.
+    @Test fun everyAcceptedDischargingFrameFeedsTheDailyDriverWatch() {
+        val poll = flat.substringAfter("private fun onPoll(session: Long,").substringBefore("private fun onReachable(")
+        val at = poll.indexOf("if (group != null && t.current < -0.05f) noteDriving(session, group.id, now)")
+        assertTrue("onPoll feeds the watch", at >= 0)
+        assertTrue("only a frame the state update accepted", poll.indexOf("if (!accepted) return") in 0 until at)
+    }
+
+    @Test fun aDetectedDailyDriverIsAppliedSavedAndAnnounced() {
+        val note = flat.substringAfter("private fun noteDriving(session: Long,").substringBefore("private fun onReachable(")
+        assertTrue(note.contains("if (session != currentSession) return"))
+        assertTrue(note.contains("dailyDriverFrom(driverWatch, current, now)"))
+        assertTrue(note.contains("stageConfig = stageConfig.copy(dailyDriverId = next)"))
+        assertTrue(note.contains("settings.setDailyDriver(next)"))
+        assertTrue(note.contains("_dailyDriverDetected.tryEmit(next)"))
+    }
+
+    @Test fun aSessionStartsWithAnEmptyDailyDriverWatch() {
+        val start = flat.substringAfter("fun start(roster: Roster,").substringBefore("suspend fun restoreFromPersisted(")
+        assertTrue(start.contains("driverWatch = DriverWatch()"))
+    }
+
+    @Test fun theEstimatorIsToldWhetherThePackIsParked() {
+        assertTrue(flat.contains("parked = group?.id != stageConfig.dailyDriverId"))
+    }
+
+    @Test fun theViewModelMirrorsADetectedDailyDriver() {
+        val vm = listOf("src/main/java", "app/src/main/java")
+            .map { File(it, "dev/joely/bmsmon/BatteryViewModel.kt") }.first { it.isFile }
+            .readText().replace(Regex("\\s+"), " ")
+        assertTrue(vm.contains("engine.dailyDriverDetected.collect { id -> if (id != _state.value.dailyDriverId) setDailyDriver(id) }"))
     }
 }

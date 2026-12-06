@@ -15,6 +15,7 @@ import dev.joely.bmsmon.model.stepEstimate
 import dev.joely.bmsmon.model.voltageSoc
 import dev.joely.bmsmon.model.DrainModel
 import dev.joely.bmsmon.model.SEED_DRAIN_AH_PER_DAY
+import dev.joely.bmsmon.model.SEED_PARKED_AH_PER_DAY
 import dev.joely.bmsmon.model.DRAIN_EMA_ALPHA
 import dev.joely.bmsmon.model.estPersistWorthy
 import org.junit.Assert.assertEquals
@@ -29,6 +30,9 @@ class SocEstimateTest {
 
     private val min = 60_000L
 
+    /** The role every reading built by [rd] carries (a base that is not the daily driver is parked). */
+    private var parked = false
+
     private fun rd(
         tsMs: Long,
         state: BatteryState = BatteryState.Idle,
@@ -39,7 +43,7 @@ class SocEstimateTest {
         full: Float = 105f,
         soc: Float = 99f,
         pending: Float = 0f,
-    ) = EstReading(tsMs, state, regen, i, v, rem, full, soc, pending)
+    ) = EstReading(tsMs, state, regen, i, v, rem, full, soc, pending, parked)
 
     private fun feed(start: EstPackState, vararg rs: EstReading): EstPackState =
         rs.fold(start) { s, r -> stepEstimate(s, r) }
@@ -833,5 +837,139 @@ class SocEstimateTest {
         assertEquals(111.84f, t.rawCapacityAh, 0f)
         assertEquals(99f, raw.rawSoc, 0f)
         assertEquals(111.84f, raw.rawCapacityAh, 0f)
+    }
+
+    // --- Parked bases. The standby rate above is the daily driver's: its electronics are on all
+    // day and the phone charges from it. A base that is not driven loses far less: base 2016,
+    // parked 2026-06-28 -> 11-26 (151 days), took 57-60 Ah per pack to refill, ~0.4 Ah/day. ---
+
+    /** Anchored at 0 by a full charge and parked ever since. */
+    private fun parkedSinceAnchor(rate: Float? = null) = EstPackState(
+        drain = DrainModel(anchorAtMs = 0, anchorRawAh = 105f, parkedAhPerDay = rate, parkedMs = 0, parkedSinceMs = 0),
+    )
+
+    @Test fun aParkedPackDrainsAtTheParkedRateWithNoFourteenDayStop() {
+        parked = true
+        val e = estimateOf(parkedSinceAnchor(), rd(100 * day, rem = 100f, soc = 95f))
+        assertEquals(100f - SEED_PARKED_AH_PER_DAY * 100f, e.remainingAh, 1e-2f)
+        assertEquals(EstSource.COUNTER, e.source)
+    }
+
+    @Test fun aPackThatIsParkedKeepsTheDrainItHadAsTheDailyDriver() {
+        var s = anchoredAt(0)
+        parked = true
+        s = stepEstimate(s, rd(2 * day, rem = 100f, soc = 95f))
+        val e = estimateOf(s, rd(12 * day, rem = 100f, soc = 95f))
+        assertEquals(100f - (2f * SEED_DRAIN_AH_PER_DAY + 10f * SEED_PARKED_AH_PER_DAY), e.remainingAh, 1e-2f)
+    }
+
+    @Test fun aParkedPackThatBecomesTheDailyDriverDrainsFasterFromThen() {
+        var s = parkedSinceAnchor()
+        parked = false
+        s = stepEstimate(s, rd(10 * day, rem = 100f, soc = 95f))
+        val e = estimateOf(s, rd(12 * day, rem = 100f, soc = 95f))
+        assertEquals(100f - (10f * SEED_PARKED_AH_PER_DAY + 2f * SEED_DRAIN_AH_PER_DAY), e.remainingAh, 1e-2f)
+    }
+
+    @Test fun theFourteenDayStopCountsOnlyTheDaysAsDailyDriver() {
+        var s = parkedSinceAnchor()
+        parked = false
+        s = stepEstimate(s, rd(50 * day, rem = 100f, soc = 95f))
+        val e = estimateOf(s, rd(90 * day, rem = 100f, soc = 95f))
+        assertEquals(100f - (50f * SEED_PARKED_AH_PER_DAY + 14f * SEED_DRAIN_AH_PER_DAY), e.remainingAh, 1e-2f)
+    }
+
+    // A state saved before roles existed: a pack found parked is taken as parked since its full
+    // charge (base 2016 on the day this shipped: 8.7 days after its charge, never driven).
+    @Test fun aSavedStateFromBeforeRolesFoundParkedCountsAsParkedSinceItsCharge() {
+        parked = true
+        val old = EstPackState(drain = DrainModel(anchorAtMs = 0, anchorRawAh = 105f))
+        val s = stepEstimate(old, rd(8 * day, rem = 104f, soc = 99f))
+        assertEquals(0L, s.drain.parkedSinceMs)
+        assertEquals(104f - 8f * SEED_PARKED_AH_PER_DAY, estimateOf(s, rd(8 * day, rem = 104f, soc = 99f)).remainingAh, 1e-2f)
+    }
+
+    @Test fun aSavedStateFromBeforeRolesOnTheDailyDriverIsUnchanged() {
+        val old = EstPackState(drain = DrainModel(anchorAtMs = 0, anchorRawAh = 105f))
+        val s = stepEstimate(old, rd(8 * day, rem = 104f, soc = 99f))
+        assertNull(s.drain.parkedSinceMs)
+        assertEquals(104f - 8f * SEED_DRAIN_AH_PER_DAY, estimateOf(s, rd(8 * day, rem = 104f, soc = 99f)).remainingAh, 1e-2f)
+    }
+
+    @Test fun aRoleChangeIsWorthPersisting() {
+        val s = anchoredAt(0)
+        parked = true
+        assertTrue(estPersistWorthy(s, stepEstimate(s, rd(2 * day, rem = 100f, soc = 95f))))
+    }
+
+    @Test fun aParkedBaseLearnsItsOwnRateFromItsNextFullCharge() {
+        // 30 days parked, the counter never moved; the charger then delivers ~12 Ah.
+        parked = true
+        val s = stepEstimate(parkedSinceAnchor(), rd(30 * day, rem = 105f, soc = 100f))
+        val (done, ah) = fullChargeFrom(s, 30 * day, startRem = 105f, minutes = 90)
+        assertEquals(12f, ah, 0.1f)
+        assertEquals(ah / 30f, done.drain.parkedAhPerDay!!, 0.005f)
+        assertNull(done.drain.ahPerDay)
+        // Anchored at the charge's end, still parked: the drain starts over at the learned rate.
+        val end = done.drain.anchorAtMs!!
+        assertEquals(105f - 10f * ah / 30f, estimateOf(done, rd(end + 10 * day, rem = 105f, soc = 100f)).remainingAh, 0.05f)
+    }
+
+    @Test fun aNewParkedRateIsBlendedWithTheOldOne() {
+        parked = true
+        val s = stepEstimate(parkedSinceAnchor(rate = 0.2f), rd(30 * day, rem = 105f, soc = 100f))
+        val (done, ah) = fullChargeFrom(s, 30 * day, startRem = 105f, minutes = 90)
+        assertEquals(0.2f + DRAIN_EMA_ALPHA * (ah / 30f - 0.2f), done.drain.parkedAhPerDay!!, 0.005f)
+    }
+
+    @Test fun aParkedIntervalUnderAWeekDoesNotLearn() {
+        parked = true
+        val s = stepEstimate(parkedSinceAnchor(), rd(3 * day, rem = 105f, soc = 100f))
+        val (done, _) = fullChargeFrom(s, 3 * day, startRem = 105f, minutes = 10)
+        assertNull(done.drain.parkedAhPerDay)
+        assertNull(done.drain.ahPerDay)
+    }
+
+    @Test fun anImplausibleParkedRateIsIgnored() {
+        parked = true
+        // 75 Ah into a base parked 30 days whose counter never fell: 2.5 Ah/day, not a parked base.
+        val s = stepEstimate(parkedSinceAnchor(), rd(30 * day, rem = 105f, soc = 100f))
+        val (done, ah) = fullChargeFrom(s, 30 * day, startRem = 105f, minutes = 563)
+        assertEquals(75f, ah, 0.2f)
+        assertNull(done.drain.parkedAhPerDay)
+    }
+
+    @Test fun anIntervalSplitBetweenTheTwoRolesLearnsNeitherRate() {
+        var s = drivenTo(anchoredAt(0), 4 * day, rem = 90f)
+        parked = true
+        s = stepEstimate(s, rd(4 * day + min, rem = 90f, soc = 86f))
+        s = stepEstimate(s, rd(8 * day, rem = 90f, soc = 86f))
+        val (done, _) = fullChargeFrom(s, 8 * day, startRem = 90f, minutes = 180)
+        assertNull(done.drain.ahPerDay)
+        assertNull(done.drain.parkedAhPerDay)
+    }
+
+    @Test fun aDailyDriverIntervalDoesNotTouchTheParkedRate() {
+        val start = 5 * day
+        val s = drivenTo(anchoredAt(0), start, rem = 85f)
+        val (done, _) = fullChargeFrom(s, start, startRem = 85f, minutes = 225)
+        assertTrue(done.drain.ahPerDay != null)
+        assertNull(done.drain.parkedAhPerDay)
+    }
+
+    // A pack that has sat parked for a day or more has a fully relaxed voltage, which the table
+    // (fitted on 30-minute rests) reads right or high, never low: the steep band's doubled margin,
+    // there for a short rest reading low, is not needed.
+    @Test fun aPackParkedOverADayCorrectsOnTenPointsInTheSteepBand() {
+        parked = true
+        val long = EstPackState(drain = DrainModel(parkedMs = 0, parkedSinceMs = 0))
+        val s = restedFor(long, 2 * day, 40, v = 13.16f, rem = 66f, full = 100f, soc = 66f)
+        assertEquals(EstSource.VOLTAGE, s.correction.source)
+    }
+
+    @Test fun aPackParkedUnderADayStillNeedsTwentyPointsInTheSteepBand() {
+        parked = true
+        val s = restedFor(EstPackState(), 0, 40, v = 13.16f, rem = 66f, full = 100f, soc = 66f)
+        assertEquals(0f, s.correction.correctionAh, 0f)
     }
 }

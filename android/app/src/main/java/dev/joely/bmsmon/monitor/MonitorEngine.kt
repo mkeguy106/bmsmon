@@ -27,6 +27,10 @@ import dev.joely.bmsmon.model.BatteryState
 import dev.joely.bmsmon.model.BatteryStatus
 import dev.joely.bmsmon.model.DEFAULT_GROUP_ID
 import dev.joely.bmsmon.model.DEFAULT_ROSTER
+import dev.joely.bmsmon.model.DriverWatch
+import dev.joely.bmsmon.model.dailyDriverFrom
+import dev.joely.bmsmon.model.groupById
+import dev.joely.bmsmon.model.observeDischarge
 import dev.joely.bmsmon.model.EngineDecision
 import dev.joely.bmsmon.model.EstPackState
 import dev.joely.bmsmon.model.EstReading
@@ -98,7 +102,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -232,6 +238,12 @@ class MonitorEngine(
     // monitor as applyGpsGate/shutdownGps. The @Volatile ones are written from the main thread by
     // start() and by setters that then call reevaluate().
     @Volatile private var stageConfig: StageConfig = StageConfig()
+    /** Which base has been driven lately (model/DailyDriver.kt). Written under the engine's lock. */
+    private var driverWatch = DriverWatch()
+    private val _dailyDriverDetected = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** The daily driver the engine has just detected, for a running ViewModel to mirror. The
+     *  engine has already applied and saved it, so a headless service needs no listener. */
+    val dailyDriverDetected: SharedFlow<String> = _dailyDriverDetected
     @Volatile private var disabledAddrs: Set<String> = emptySet()
     /** Resolved stage addresses (minus disabled), as last pushed to BLE. Written under the lock;
      *  read lock-free in onPoll for the frame-cadence stamp (a stale read costs one frame's window). */
@@ -356,6 +368,7 @@ class MonitorEngine(
             estLoaded = false
             seeding = false
         }
+        synchronized(this) { driverWatch = DriverWatch() }
         _state.update { st ->
             st.copy(
                 monitoring = true,
@@ -1166,10 +1179,11 @@ class MonitorEngine(
         // decision reads it; Room logging, the upload's soc/remaining_ah and the learners stay on
         // raw `t`. While Task 4's replay runs, or before the corrections have loaded, eff is the
         // raw reading — never higher than the BMS.
+        // `parked`: a base that is not the daily driver drains far more slowly (DrainModel).
         val estReading = EstReading(
             tsMs = now, state = t.state, regen = regen, currentA = t.current,
             voltageV = t.voltage, remainingAh = t.capacityAh, fullChargeAh = t.fullChargeAh, soc = t.soc,
-            pendingAh = t.pendingAh,
+            pendingAh = t.pendingAh, parked = group?.id != stageConfig.dailyDriverId,
         )
         val est: SocEstimate? = synchronized(estState) {
             if (session != currentSession || seeding || !estLoaded) null else {
@@ -1234,6 +1248,8 @@ class MonitorEngine(
         // A frame the update refused (its pack disabled, or its session ended, meanwhile) isn't
         // logged or uploaded either.
         if (!accepted) return
+        // The base being driven is the daily driver.
+        if (group != null && t.current < -0.05f) noteDriving(session, group.id, now)
         // lastDischargeAt just moved; re-derive whether the chair still counts as driving. The
         // reading and the gate verdict come from this ONE call, both computed under the same
         // lock — never two independent motionSource.current() calls, which could pair a fresh
@@ -1270,6 +1286,29 @@ class MonitorEngine(
             lastTailLearnAt[addr] = now
             scope.launch { runCatching { learnTail(addr, now) } }
         }
+    }
+
+    /**
+     * A pack of [baseId] is discharging: once a base other than the daily driver has been driven
+     * enough ([dailyDriverFrom]) it becomes the daily driver. Applied to the stage inputs and
+     * saved here, so it holds with no app open; a running ViewModel mirrors it from
+     * [dailyDriverDetected]. If a config push from the ViewModel lands on top with the old value,
+     * the next discharging frame detects it again.
+     */
+    @Synchronized
+    private fun noteDriving(session: Long, baseId: String, now: Long) {
+        if (session != currentSession) return
+        driverWatch = observeDischarge(driverWatch, baseId, now)
+        val current = stageConfig.dailyDriverId
+        val next = dailyDriverFrom(driverWatch, current, now)
+        if (next == current || roster.groupById(next)?.targets.isNullOrEmpty()) return
+        Log.i(TAG, "daily driver: $current -> $next (the base being driven)")
+        stageConfig = stageConfig.copy(dailyDriverId = next)
+        scope.launch {
+            runCatching { settings.setDailyDriver(next) }
+                .onFailure { Log.w(TAG, "saving the detected daily driver failed", it) }
+        }
+        _dailyDriverDetected.tryEmit(next)
     }
 
     private fun onReachable(session: Long, addr: String, reachable: Boolean) {

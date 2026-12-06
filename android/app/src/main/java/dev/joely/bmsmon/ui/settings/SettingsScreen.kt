@@ -1062,7 +1062,8 @@ private fun ColumnScope.GroupsContent(
 ) {
     val c = Bm.colors
     Text(
-        "Two batteries per base — tap to set the daily driver (wins the stage on ties).",
+        "Two batteries per base. The daily driver is the chair you drive: it switches by itself " +
+            "after about 8 minutes of driving within an hour. Tap a base to set it yourself.",
         color = c.text2, fontSize = 12.sp, lineHeight = 17.sp,
     )
     state.roster.groupViews().forEach { g ->

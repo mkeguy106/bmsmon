@@ -564,6 +564,10 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // `op lock-off` over adb (the way out if the phone-unlock prompt cannot run).
         viewModelScope.launch { dev.joely.bmsmon.agent.LockRequests.off.collect { setLocked(false) } }
+        // The engine detects the daily driver from the base being driven; mirror it here.
+        viewModelScope.launch {
+            engine.dailyDriverDetected.collect { id -> if (id != _state.value.dailyDriverId) setDailyDriver(id) }
+        }
         // `op remove-battery` over adb: the same removal as the list's own "Remove battery".
         viewModelScope.launch {
             dev.joely.bmsmon.agent.RosterRequests.remove.collect { a ->
