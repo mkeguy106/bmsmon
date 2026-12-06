@@ -1038,8 +1038,15 @@ driver, becomes the daily driver (`dailyDriverFrom`).
 - **What follows the daily driver:** stage and seize ties, the base filters, and the estimator's
   drain rate (the daily driver's standby and phone load against a parked base's, see "Standby
   drain"). A base that stops being the daily driver changes role at its next frame.
-- **Not synced:** the WebUI still has `DAILY_DRIVER_BASE = "2012"` (`web/src/v2/fleet.ts`: sort
-  order, the "Daily driver" label, the History default), and the server has no daily-driver notion.
+- **The server and the WebUI follow it (2026-12-06).** The roster upload names it (`daily_driver`
+  on `roster`, see "The phone's roster"), and a change of daily driver queues a config push
+  (`setDailyDriver` → `enqueueCapacityConfig`; a headless detection is uploaded at the next app
+  start). `GET /web/bases` returns `daily_driver`; v2 keeps it in `FleetData.dailyDriver` and
+  `groupBases(…, dailyDriver)` flags that base (`Base.dailyDriver`) and sorts it first, which the
+  stage ladder's ties and default rung, the "Daily driver" label and `/api/v1/groups`' order and
+  per-group `daily_driver` flag all read. `DAILY_DRIVER_BASE = "2012"` (`web/src/v2/fleet.ts`,
+  `routers/api_widget.py`) is only the fallback until a phone names one; the History view's
+  first-ever default base still uses it. The share dock's ladder has no daily-driver rung.
 
 **Estimated SOC ("our estimate", 2026-11-18; spec `docs/superpowers/specs/2026-11-18-soc-estimate-design.md`).**
 Every display and decision shows the phone's own per-pack SOC/remaining Ah, with the BMS's reading
@@ -1249,6 +1256,29 @@ JVM-tested module `model/SocEstimate.kt` (no Android imports, no clock); the eng
   ours, the capacity row ends with a fixed 96 dp muted `bms 99% · 113` (`ui/EstimateText.kt`
   `bmsListTail`/`bmsSocLine`/`bmsCapLine`). Detail: `92%  (BMS 99%)` (`detailSocText`). Severity colour/LOW/CRIT follow
   the estimate. Debug `TempPreviewActivity` takes `est` = `counter|voltage|off` for emulator shots.
+- **Recharge-by date for a parked pack (2026-12-06).** `rechargeByMs(state, reading)`
+  (`SocEstimate.kt`, pure) is the moment a parked pack's estimate reaches `RECHARGE_AT_PCT` (30 %,
+  the first rung of the default notification ladder) at its parked rate (learned, else the 0.4
+  seed; never slower than `MIN_RECHARGE_RATE_AH_PER_DAY` 0.05), floored to the hour. Null for a
+  pack on the daily driver, a charging pack, a pack the BMS is re-anchoring, and a pack with
+  neither a full charge seen nor a correction held (its estimate is the BMS's own counter).
+  - With a full charge seen the estimate itself falls at the parked rate, so the date counts from
+    the reading and does not move as days pass. Without one (base 2023: a VOLTAGE correction and
+    no anchor) the estimate stands still between rest-voltage corrections, so the date counts
+    from the correction's `setAtMs`.
+  - At or before now it reads "Recharge now" (the warning colour).
+  - The engine computes it once per frame beside the estimate, carries it on
+    `BatteryStatus.rechargeByMs` and uploads the same value as `recharge_by_ms`. All Batteries
+    shows "RECHARGE BY <date>" under a parked pack's capacity row, Detail a "Recharge" row
+    (`rechargeByText`, the phone's locale and time zone).
+  - Server: `samples.recharge_by_ms` (bigint, nullable; an implausible value is stored as NULL),
+    in `fleet_snapshot`, `/ws` and `/api/v1/groups` (per pack, and per group as the earlier of
+    its packs, last-known readings included: `_recharge_by_ms`). WebUI: the decoder always sets
+    the key (null when absent, so a base that becomes the daily driver loses its date), the fleet
+    rail shows "recharge by <date>" under a parked base (`baseRechargeByMs`, `RechargeBy`), Fleet
+    Health under each parked pack's status. The desktop widget prints it above its footer, also
+    while the base is out of range. The TV card does not show it.
+  - **Deploy order: server first, then the APK**; an older server ignores the key.
 - **Calibration debt.** Below 12.97 V the table rests on one low run (2026-11-26, base 2012 to ~25 %);
   the owner is repeating it (`docs/checkins/NEXT.md`, "Rest-voltage → SOC table: measure below 12.97 V").
   On a spare shelved since July the table read between right and 6 points high at 13.06 V (base
@@ -2171,9 +2201,12 @@ Enforced in the app itself (not delegated to Traefik/Authentik) and pinned by te
 ### The phone's roster (bases without batteries, removed packs)
 
 The phone's roster decides which bases exist. It rides `POST /api/v1/config` as optional
-`roster: {"groups": [{"id", "name"}], "batteries": ["<address>", …]}` and is kept per device in
-`device_roster` (`groups` jsonb, `addresses` text[], `updated_at_ms`; an older `updated_at_ms` never
-replaces a newer one, and a push without `roster` leaves it alone). Validation is all or nothing
+`roster: {"groups": [{"id", "name"}], "batteries": ["<address>", …], "daily_driver": "<group id>"}`
+and is kept per device in `device_roster` (`groups` jsonb, `addresses` text[], `updated_at_ms`,
+`daily_driver` text; an older `updated_at_ms` never replaces a newer one, and a push without
+`roster` leaves it alone). `daily_driver` (2026-12-06) is the phone's daily-driver base: it must be
+one of the roster's group ids, anything else is stored as NULL without rejecting the roster, and
+a roster without the key clears it. Validation is all or nothing
 (`models.valid_roster`: ≤ 64 groups with unique ids, ≤ 256 addresses under the ingest address rule,
 upper-cased); an invalid roster is ignored with a throttled WARNING and the push still answers 200.
 The newest roster of any device is the one in force (`queries.get_roster`). With no roster nothing
@@ -2183,8 +2216,8 @@ below applies.
   and the share dock) leaves out a pack that is absent from the roster **and** whose newest sample
   is older than the roster. A pack that reports after the roster is always shown: live data outranks
   the list. Its samples, rollup and history stay.
-- **`GET /web/bases`** (viewer) → `{"bases": [{"id", "name"}], "updated_at_ms"}`, `[]` and 0 with no
-  roster. v2 polls it every 60 s (`useFleetData`), and `groupBases(items, staleAddrs, rosterBases)`
+- **`GET /web/bases`** (viewer) → `{"bases": [{"id", "name"}], "updated_at_ms", "daily_driver"}`,
+  `[]`, 0 and null with no roster. v2 polls it every 60 s (`useFleetData`), and `groupBases(items, staleAddrs, rosterBases)`
   adds one `empty: true` base (no packs, status offline) per roster base that has no pack. The fleet
   rail shows "Base <id> · NO BATTERIES · 0% · disconnected" (not clickable), Fleet Health one muted
   row under the board, and `PACKS READY` counts out of the packs that exist. `selectStageBase` drops
@@ -2195,6 +2228,8 @@ below applies.
   "last_seen_ms": null, "eta_full_min": null, "packs": [], "empty": true}`. The desktop widget
   shows "NO BATTERIES" with a dim 0 % and "0% · disconnected"; the TV card already drew a group
   with no packs as offline. A reader that ignores `empty` just sees a group with no packs.
+  Every group also carries `daily_driver` (true for the roster's daily driver, base 2012 when it
+  names none; that group is listed first) and `recharge_by_ms` (see "Recharge-by date").
 
 **Deploy order: server first, then the APK**; an older server ignores the `roster` key.
 
