@@ -190,8 +190,10 @@ SOC" in `CLAUDE.md`). Installed while both 2012 packs were mid BMS re-anchor, so
 - **Done when:** two full charges are in, the learned rate matches SQL within 0.5 Ah/day, and the
   ETA decision is made.
 
-## Daily-driver detection and the parked drain rate — installed 2026-12-05
+## Daily-driver detection and the parked drain rate — installed 2026-12-06 00:37Z
 
+- **Seen at install:** base 2016 went from 78 % to 96 % (A) and 97 % (B) at its first frame, parked
+  since its 2026-11-27 charge. Base 2012 was unchanged (95 %).
 - **Parked rate:** at the next full charge of base 2016 (parked since 2026-11-27), check that
   `parkedAhPerDay` is learned (the interval must be ≥ 7 days, all parked) and compare it with the
   0.4 Ah/day seed. Base 2023 has no anchor yet: its first full charge sets one, the second teaches.
