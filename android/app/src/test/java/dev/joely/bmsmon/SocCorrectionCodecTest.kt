@@ -36,6 +36,30 @@ class SocCorrectionCodecTest {
         assertEquals(m, decodeSocCorrections(encodeSocCorrections(m)))
     }
 
+    @Test fun theParkedFieldsRoundTrip() {
+        val m = mapOf(
+            "A" to PersistedEst(SocCorrection(0f, null, 0L), 105f,
+                DrainModel(1_700_000_000_123L, 2.35f, 105f, parkedAhPerDay = 0.41f, parkedMs = 86_400_000L, parkedSinceMs = 1_700_000_500_000L)),
+            "B" to PersistedEst(SocCorrection(0f, null, 0L), 105f, DrainModel(anchorAtMs = 7L, parkedMs = 0L)),
+        )
+        assertEquals(m, decodeSocCorrections(encodeSocCorrections(m)))
+    }
+
+    // Entries written before roles existed (seven parts) decode with no parked fields.
+    @Test fun sevenPartEntriesDecodeWithNoParkedFields() {
+        assertEquals(
+            mapOf("A" to PersistedEst(SocCorrection(15f, EstSource.COUNTER, 5L), 120f, DrainModel(9L, 2.5f, 105f))),
+            decodeSocCorrections("A=15.0|COUNTER|5|120.0|9|2.5|105.0"),
+        )
+    }
+
+    @Test fun aBadParkedFieldCostsOnlyItself() {
+        assertEquals(
+            mapOf("A" to PersistedEst(SocCorrection(15f, EstSource.COUNTER, 5L), 120f, DrainModel(9L, 2.5f, 105f, parkedMs = 4L))),
+            decodeSocCorrections("A=15.0|COUNTER|5|120.0|9|2.5|105.0|-1.0|4|x"),
+        )
+    }
+
     // Entries written before the drain model existed (four parts) decode with none.
     @Test fun fourPartEntriesDecodeWithNoDrainModel() {
         assertEquals(

@@ -509,10 +509,11 @@ private fun decodeChargeTailRunEnd(json: String): Map<String, Long> = runCatchin
 }.getOrDefault(emptyMap())
 
 /** Per-pack held SOC corrections:
- *  `addr=correctionAh|SOURCE|setAtMs|lastRawAh|anchorAtMs|ahPerDay|anchorRawAh` entries joined by `;`
- *  (every field after correctionAh may be empty for none; the last three are the standby-drain
- *  model). A three-part entry (written before the last raw was kept) decodes
- *  with no last raw, a four-part one (before the drain model) with no drain model. A malformed entry
+ *  `addr=correctionAh|SOURCE|setAtMs|lastRawAh|anchorAtMs|ahPerDay|anchorRawAh|parkedAhPerDay|parkedMs|parkedSinceMs`
+ *  entries joined by `;` (every field after correctionAh may be empty for none; the last six are
+ *  the standby-drain model). A three-part entry (written before the last raw was kept) decodes
+ *  with no last raw, a four-part one (before the drain model) with no drain model, a seven-part one
+ *  (before the daily-driver/parked split) with no parked fields. A malformed entry
  *  is dropped, never fatal; a bad last raw, anchor or rate costs only itself, never the correction. */
 internal fun encodeSocCorrections(map: Map<String, PersistedEst>): String =
     map.entries.joinToString(";") { (addr, p) ->
@@ -520,8 +521,10 @@ internal fun encodeSocCorrections(map: Map<String, PersistedEst>): String =
         val raw = p.lastRawAh?.takeIf { it.isFinite() }?.toString() ?: ""
         val rate = p.drain.ahPerDay?.takeIf { it.isFinite() && it >= 0f }?.toString() ?: ""
         val anchorRaw = p.drain.anchorRawAh?.takeIf { it.isFinite() }?.toString() ?: ""
+        val parkedRate = p.drain.parkedAhPerDay?.takeIf { it.isFinite() && it >= 0f }?.toString() ?: ""
         "$addr=${if (c.correctionAh.isFinite()) c.correctionAh else 0f}|${c.source?.name ?: ""}|${c.setAtMs}|$raw" +
-            "|${p.drain.anchorAtMs ?: ""}|$rate|$anchorRaw"
+            "|${p.drain.anchorAtMs ?: ""}|$rate|$anchorRaw" +
+            "|$parkedRate|${p.drain.parkedMs ?: ""}|${p.drain.parkedSinceMs ?: ""}"
     }
 
 internal fun decodeSocCorrections(s: String): Map<String, PersistedEst> = buildMap {
@@ -530,7 +533,7 @@ internal fun decodeSocCorrections(s: String): Map<String, PersistedEst> = buildM
             val eq = entry.lastIndexOf('=')
             require(eq > 0)
             val parts = entry.substring(eq + 1).split('|')
-            require(parts.size == 3 || parts.size == 4 || parts.size == 7)
+            require(parts.size == 3 || parts.size == 4 || parts.size == 7 || parts.size == 10)
             val ah = parts[0].toFloat()
             require(ah.isFinite())
             val src = if (parts[1].isEmpty()) null else EstSource.valueOf(parts[1])
@@ -539,6 +542,9 @@ internal fun decodeSocCorrections(s: String): Map<String, PersistedEst> = buildM
                 anchorAtMs = parts.getOrNull(4)?.toLongOrNull(),
                 ahPerDay = parts.getOrNull(5)?.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0f },
                 anchorRawAh = parts.getOrNull(6)?.toFloatOrNull()?.takeIf { it.isFinite() },
+                parkedAhPerDay = parts.getOrNull(7)?.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0f },
+                parkedMs = parts.getOrNull(8)?.toLongOrNull()?.takeIf { it >= 0L },
+                parkedSinceMs = parts.getOrNull(9)?.toLongOrNull(),
             )
             put(entry.substring(0, eq), PersistedEst(SocCorrection(ah, src, parts[2].toLong()), raw, drain))
         }
