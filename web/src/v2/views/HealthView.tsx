@@ -12,8 +12,9 @@ import { Ago } from "../../components/Ago";
 import { Sparkline } from "../components/Sparkline";
 import { socColor, sohColor } from "../colors";
 import { bmsShort, socLabel } from "../../estimate";
-import { baseReadyAtMs, packReadyAtMs } from "../model/recharge";
+import { baseReadyAtMs, packReadyAtMs, packRechargeByMs } from "../model/recharge";
 import { ChargeLeft } from "../components/ChargeLeft";
+import { RechargeBy } from "../components/RechargeBy";
 
 const STATUS_COLOR: Record<PackStatus, string> = {
   "in-use": "var(--ok)", charging: "var(--warn)", low: "var(--live)",
@@ -106,6 +107,8 @@ function BoardRow({ item, connected, points, unit }: {
   const soc = item.soc;
   const soh = item.soh;
   const readyAtMs = status === "charging" ? packReadyAtMs({ item, connected }) : null;
+  // A parked pack's recharge-by date holds while it is out of range.
+  const rechargeByMs = status === "charging" ? null : packRechargeByMs(item);
   return (
     <div style={{ display: "grid", gridTemplateColumns: BOARD_COLUMNS, gap: 10,
       alignItems: "center", padding: "10px 14px", borderBottom: "1px solid var(--border)",
@@ -141,6 +144,11 @@ function BoardRow({ item, connected, points, unit }: {
         {readyAtMs != null && (
           <span className="mono" style={{ fontSize: 10, color: "var(--text-3)", whiteSpace: "nowrap" }}>
             <ChargeLeft readyAtMs={readyAtMs} short />
+          </span>
+        )}
+        {rechargeByMs != null && (
+          <span className="mono" style={{ fontSize: 10, color: "var(--text-3)" }}>
+            <RechargeBy byMs={rechargeByMs} stacked />
           </span>
         )}
         {!connected && (
@@ -185,8 +193,8 @@ export function HealthView({ data, heroBase, unit, mobile }: {
 
   // Roster bases with no packs (GET /web/bases), in fleet order.
   const emptyBases = useMemo(
-    () => groupBases(data.items, data.staleAddrs, data.rosterBases).filter((b) => b.empty),
-    [data.items, data.staleAddrs, data.rosterBases]);
+    () => groupBases(data.items, data.staleAddrs, data.rosterBases, data.dailyDriver).filter((b) => b.empty),
+    [data.items, data.staleAddrs, data.rosterBases, data.dailyDriver]);
 
   const heroReadyAtMs = heroBase ? baseReadyAtMs(heroBase) : null;
 

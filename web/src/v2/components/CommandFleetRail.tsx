@@ -4,8 +4,9 @@ import { baseLastSeenMs } from "../fleet";
 import { Bar, Chip } from "./Atoms";
 import { socColor, sohColor } from "../colors";
 import { bmsShort, socLabel } from "../../estimate";
-import { baseReadyAtMs } from "../model/recharge";
+import { baseReadyAtMs, baseRechargeByMs } from "../model/recharge";
 import { ChargeLeft } from "./ChargeLeft";
+import { RechargeBy } from "./RechargeBy";
 
 const STATUS_DOT: Record<BaseStatus, string> = {
   "in-use": "var(--ok)",
@@ -88,6 +89,7 @@ export function CommandFleetRail({ bases, stageBaseId, onStage }: {
         if (base.empty) return <EmptyBaseCard key={base.id} base={base} />;
         const staged = base.id === stageBaseId;
         const readyAtMs = baseReadyAtMs(base);
+        const rechargeByMs = baseRechargeByMs(base);
         return (
           <div key={base.id} className="card" style={{ padding: 12,
             border: staged ? "1px solid var(--border-strong)" : "1px solid var(--border)" }}>
@@ -113,6 +115,11 @@ export function CommandFleetRail({ bases, stageBaseId, onStage }: {
             {readyAtMs != null && (
               <div className="mono" style={{ fontSize: 10, color: "var(--text-3)", marginTop: 6 }}>
                 <ChargeLeft readyAtMs={readyAtMs} />
+              </div>
+            )}
+            {rechargeByMs != null && readyAtMs == null && (
+              <div className="mono" style={{ fontSize: 10, color: "var(--text-3)", marginTop: 6 }}>
+                <RechargeBy byMs={rechargeByMs} />
               </div>
             )}
             {base.status === "offline" && baseLastSeenMs(base) != null && (

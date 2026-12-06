@@ -6,6 +6,7 @@ import dev.joely.bmsmon.ui.bmsCapLine
 import dev.joely.bmsmon.ui.bmsListTail
 import dev.joely.bmsmon.ui.bmsSocLine
 import dev.joely.bmsmon.ui.detailSocText
+import dev.joely.bmsmon.ui.rechargeByText
 import dev.joely.bmsmon.ui.socText
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -53,5 +54,22 @@ class EstimateTextTest {
     @Test fun rawFrameBmsLineEqualsOurs() {
         assertEquals("99%", socText(raw))
         assertEquals("BMS 99%", bmsSocLine(raw))
+    }
+
+    // 2027-01-15 08:00 UTC
+    private val by = 1_800_000_000_000L
+    private val utc = java.time.ZoneId.of("UTC")
+    private val us = java.util.Locale.US
+
+    @Test fun rechargeByShowsTheDate() =
+        assertEquals("Recharge by Jan 15, 2027", rechargeByText(by, by - 40 * 86_400_000L, utc, us))
+
+    @Test fun rechargeByIsTheDateWhereThePhoneIs() =
+        assertEquals("Recharge by Jan 14, 2027",
+            rechargeByText(by - 5 * 3_600_000L, by - 40 * 86_400_000L, java.time.ZoneId.of("America/Chicago"), us))
+
+    @Test fun rechargeByInThePastIsNow() {
+        assertEquals("Recharge now", rechargeByText(by, by, utc, us))
+        assertEquals("Recharge now", rechargeByText(by, by + 86_400_000L, utc, us))
     }
 }

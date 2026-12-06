@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import type { Base, BaseStatus } from "../fleet";
-import { DAILY_DRIVER_BASE } from "../fleet";
 import { Ago } from "../../components/Ago";
 import type { BaseView, FlowDir, PackView, RangeState, ThermalView } from "../model/baseView";
 import type { TripSummary } from "../model/journey";
@@ -26,7 +25,7 @@ const FLOW_LABEL: Record<FlowDir, string> = {
 };
 
 function roleText(base: Base): string {
-  const driver = base.id === DAILY_DRIVER_BASE ? "Daily driver" : "Reserve base";
+  const driver = base.dailyDriver ? "Daily driver" : "Reserve base";
   const st = { "in-use": "in use now", charging: "on charge", backup: "backup ready",
     spares: "spare", offline: "offline" }[base.status];
   return `${driver} · ${st}`;

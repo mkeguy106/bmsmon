@@ -13,7 +13,7 @@ _COLS = ["state", "soc", "current_a", "power_w", "voltage_v", "temp_c", "mosfet_
          "soh", "full_charge_ah", "remaining_ah", "cycles", "cell_min_v", "cell_max_v",
          "link_event", "lat", "lon", "gps_accuracy_m", "eta_full_min",
          "motion_activity", "motion_confidence", "motion_still", "motion_at_ms",
-         "est_soc", "est_remaining_ah", "est_source"]
+         "est_soc", "est_remaining_ah", "est_source", "recharge_by_ms"]
 
 # Fixes with a larger claimed accuracy radius than this are coarse network/cell fallbacks
 # (fused provider without GNSS lock, e.g. right after a phone reboot — observed 363-636 m
@@ -45,7 +45,7 @@ WITH ins AS (
      mosfet_temp_c,soh,full_charge_ah,remaining_ah,cycles,cell_min_v,cell_max_v,regen,link_event,
      lat,lon,gps_accuracy_m,eta_full_min,cell1_v,cell2_v,cell3_v,cell4_v,
      motion_activity,motion_confidence,motion_still,motion_at_ms,
-     est_soc,est_remaining_ah,est_source)
+     est_soc,est_remaining_ah,est_source,recharge_by_ms)
   SELECT * FROM unnest(
     $1::uuid[], $2::text[], $3::bigint[], $4::timestamptz[], $5::text[],
     $6::real[], $7::real[], $8::real[], $9::real[], $10::real[],
@@ -54,7 +54,7 @@ WITH ins AS (
     $20::float8[], $21::float8[], $22::real[], $23::real[],
     $24::real[], $25::real[], $26::real[], $27::real[],
     $28::text[], $29::smallint[], $30::boolean[], $31::bigint[],
-    $32::real[], $33::real[], $34::text[])
+    $32::real[], $33::real[], $34::text[], $35::bigint[])
   ON CONFLICT DO NOTHING
   RETURNING 1
 )
@@ -67,7 +67,7 @@ _INSERT_FIELDS = ["device_id", "address", "ts_ms", "ts", "state", "soc", "curren
                   "regen", "link_event", "lat", "lon", "gps_accuracy_m",
                   "eta_full_min", "cell1_v", "cell2_v", "cell3_v", "cell4_v",
                   "motion_activity", "motion_confidence", "motion_still", "motion_at_ms",
-                  "est_soc", "est_remaining_ah", "est_source"]
+                  "est_soc", "est_remaining_ah", "est_source", "recharge_by_ms"]
 
 
 # Fleet-wide reads (share trail, history, rollup, GPS scrub) are driven per pack from the
@@ -222,34 +222,38 @@ async def get_alert_config(conn) -> dict | None:
 
 
 async def upsert_roster(conn, device_id: str, groups: list[dict], addresses: list[str],
-                        updated_at_ms: int) -> None:
+                        updated_at_ms: int, daily_driver: str | None = None) -> None:
     """Store the phone's roster (one-way phone push, device-level). Latest-wins guarded on
     updated_at_ms, as upsert_alert_config."""
     await conn.execute(
-        """INSERT INTO device_roster (device_id, groups, addresses, updated_at_ms, received_at)
-           VALUES ($1, $2::jsonb, $3, $4, now())
+        """INSERT INTO device_roster
+             (device_id, groups, addresses, updated_at_ms, daily_driver, received_at)
+           VALUES ($1, $2::jsonb, $3, $4, $5, now())
            ON CONFLICT (device_id) DO UPDATE SET
              groups = EXCLUDED.groups,
              addresses = EXCLUDED.addresses,
              updated_at_ms = EXCLUDED.updated_at_ms,
+             daily_driver = EXCLUDED.daily_driver,
              received_at = now()
            WHERE EXCLUDED.updated_at_ms >= device_roster.updated_at_ms""",
-        device_id, json.dumps(groups), addresses, updated_at_ms,
+        device_id, json.dumps(groups), addresses, updated_at_ms, daily_driver,
     )
 
 
 async def get_roster(conn) -> dict | None:
     """The newest roster across all devices: {"groups": [{"id", "name"}], "addresses": [...],
-    "updated_at_ms"}, or None while no phone has uploaded one."""
+    "updated_at_ms", "daily_driver"}, or None while no phone has uploaded one. daily_driver is
+    a group id, or None from an app that sends none."""
     row = await conn.fetchrow(
-        """SELECT groups, addresses, updated_at_ms
+        """SELECT groups, addresses, updated_at_ms, daily_driver
            FROM device_roster ORDER BY updated_at_ms DESC, received_at DESC LIMIT 1"""
     )
     if row is None:
         return None
     groups = row["groups"]
     return {"groups": json.loads(groups) if isinstance(groups, str) else groups,
-            "addresses": list(row["addresses"]), "updated_at_ms": row["updated_at_ms"]}
+            "addresses": list(row["addresses"]), "updated_at_ms": row["updated_at_ms"],
+            "daily_driver": row["daily_driver"]}
 
 
 async def upsert_phone_alert(conn, low_pct: int | None, at_ms: int, by: str) -> bool:
@@ -339,7 +343,7 @@ async def fleet_snapshot(conn) -> list[dict]:
               s.voltage_v, s.temp_c, s.mosfet_temp_c, s.soh, s.full_charge_ah, s.remaining_ah,
               s.cycles, s.cell_min_v, s.cell_max_v, s.regen, s.link_event,
               s.lat, s.lon, s.gps_accuracy_m, s.eta_full_min,
-              s.est_soc, s.est_remaining_ah, s.est_source, s.received_at,
+              s.est_soc, s.est_remaining_ah, s.est_source, s.recharge_by_ms, s.received_at,
               CASE WHEN s.cell1_v IS NULL THEN NULL
                    ELSE ARRAY[s.cell1_v, s.cell2_v, s.cell3_v, s.cell4_v] END AS cells,
               b.alias, b.group_id, b.advertised_name

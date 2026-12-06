@@ -239,6 +239,8 @@ class TelemetryReporter(
         motionAtMs: Long?,
         /** Our SOC estimate; [t] stays the raw BMS frame. Rides only when a correction is held. */
         est: SocEstimate? = null,
+        /** When a parked pack should be recharged (wall-clock ms); null for the daily driver. */
+        rechargeByMs: Long? = null,
     ) {
         if (!reportingEnabled) return
         val e = estWire(est)
@@ -250,6 +252,7 @@ class TelemetryReporter(
             lat, lon, gpsAccuracyM, etaFullMin,
             motionActivity, motionConfidence, motionStill, motionAtMs,
             estSoc = e?.soc, estRemainingAh = e?.remainingAh, estSource = e?.source,
+            rechargeByMs = rechargeByMs,
             cells = t.cells.takeIf { it.isNotEmpty() },
         )
         enqueueChannel.trySend(OutboxEntity(payload = payload, enqueuedAt = tsMs))

@@ -197,6 +197,9 @@ SELECT pg_temp.add_column_if_missing('samples', 'motion_at_ms', 'bigint');
 SELECT pg_temp.add_column_if_missing('samples', 'est_soc', 'real');
 SELECT pg_temp.add_column_if_missing('samples', 'est_remaining_ah', 'real');
 SELECT pg_temp.add_column_if_missing('samples', 'est_source', 'text');
+-- The phone's "recharge by" date for a parked pack (epoch ms): when its estimate reaches the
+-- recharge level at its parked drain rate. NULL for the daily driver and while charging.
+SELECT pg_temp.add_column_if_missing('samples', 'recharge_by_ms', 'bigint');
 SELECT pg_temp.add_column_if_missing('samples', 'cell1_v', 'real');
 SELECT pg_temp.add_column_if_missing('samples', 'cell2_v', 'real');
 SELECT pg_temp.add_column_if_missing('samples', 'cell3_v', 'real');
@@ -266,6 +269,8 @@ CREATE TABLE IF NOT EXISTS device_roster (
   updated_at_ms bigint NOT NULL,
   received_at timestamptz NOT NULL DEFAULT now()
 );
+-- The phone's daily driver: one of the roster's group ids, NULL from an app that sends none.
+SELECT pg_temp.add_column_if_missing('device_roster', 'daily_driver', 'text');
 
 -- The phone-battery alarm threshold, shared by the phone and the WebUI (single row, last
 -- change wins by updated_at). low_pct NULL = the alarm is OFF. No row = the env fallback.

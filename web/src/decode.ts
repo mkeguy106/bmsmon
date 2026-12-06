@@ -19,7 +19,7 @@ const SAMPLE_KEYS = [
   "temp_c", "soh", "cycles", "full_charge_ah", "remaining_ah", "regen", "link_event",
   "lat", "lon", "gps_accuracy_m", "eta_full_min",
   "cell_min_v", "cell_max_v", "mosfet_temp_c", "cells",
-  "est_soc", "est_remaining_ah", "est_source",
+  "est_soc", "est_remaining_ah", "est_source", "recharge_by_ms",
 ] as const;
 const FLEET_KEYS = [...SAMPLE_KEYS, "alias", "group_id"] as const;
 // WEB-6: envelope fields are optional (older rows/servers omit them) and may
@@ -62,16 +62,25 @@ const normCells = <T extends { cells?: unknown }>(s: T): T => {
   return s;
 };
 
+// A recharge-by time that is not a positive finite number reads as none. The key is always
+// set, so a sample without one (the pack's base became the daily driver) clears the stored date.
+const normRechargeBy = <T extends { recharge_by_ms?: unknown }>(s: T): T => {
+  const v = s.recharge_by_ms;
+  (s as { recharge_by_ms?: number | null }).recharge_by_ms =
+    typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
+  return s;
+};
+
 /** A sample is only usable with a string address and a finite ts_ms. */
 export function decodeSample(x: unknown): Sample | null {
   if (!hasIdentity(x)) return warn("sample", x);
-  return applyEstimate(normCells(pick<Sample>(x, SAMPLE_KEYS)));
+  return applyEstimate(normRechargeBy(normCells(pick<Sample>(x, SAMPLE_KEYS))));
 }
 
 /** Snapshot items additionally carry alias/group_id meta. */
 export function decodeFleetItem(x: unknown): FleetItem | null {
   if (!hasIdentity(x)) return warn("fleet item", x);
-  return applyEstimate(normCells(pick<FleetItem>(x, FLEET_KEYS)));
+  return applyEstimate(normRechargeBy(normCells(pick<FleetItem>(x, FLEET_KEYS))));
 }
 
 /** null when the snapshot itself is malformed; individually bad items are dropped. */

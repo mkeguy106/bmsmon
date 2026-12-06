@@ -84,12 +84,14 @@ async def alert_config(user: AuthUser = Depends(current_user), pool=Depends(get_
 async def bases(user: AuthUser = Depends(current_user), pool=Depends(get_pool)):
     """Read-only mirror of the bases in the phone's roster (one-way), with or without packs.
     A base listed here that has no pack in /web/fleet is a base with no batteries. Empty
-    while the phone hasn't uploaded a roster."""
+    while the phone hasn't uploaded a roster. daily_driver is the phone's daily-driver base
+    id (it follows the chair being driven), or null when the phone has sent none."""
     async with pool.acquire() as conn:
         roster = await q.get_roster(conn)
     if roster is None:
-        return {"bases": [], "updated_at_ms": 0}
-    return {"bases": roster["groups"], "updated_at_ms": roster["updated_at_ms"]}
+        return {"bases": [], "updated_at_ms": 0, "daily_driver": None}
+    return {"bases": roster["groups"], "updated_at_ms": roster["updated_at_ms"],
+            "daily_driver": roster["daily_driver"]}
 
 
 @router.get("/phone-alert")

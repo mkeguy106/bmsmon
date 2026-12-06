@@ -6,7 +6,7 @@ import { connectLive, STABLE_MS } from "./ws";
 // decodeSample / decodeFleetItem swap in our estimate once (estimate.ts): a sample with no
 // est_* decodes to the BMS reading plus explicit nulls for the estimate fields.
 const swapped = (soc: number) =>
-  ({ bms_soc: soc, bms_remaining_ah: null, est_soc: null, est_remaining_ah: null, est_source: null });
+  ({ bms_soc: soc, bms_remaining_ah: null, est_soc: null, est_remaining_ah: null, est_source: null, recharge_by_ms: null });
 
 
 const STALE_MS = 60_000;

@@ -120,7 +120,8 @@ export function HistoryView({ data, unit, mobile }: {
   const [hist, setHist] = useLocalStorage<HistState>("bmsmon-v2-hist", () => DEFAULT_HIST, histCodec);
 
   const bases = useMemo(
-    () => groupBases(data.items, data.staleAddrs), [data.items, data.staleAddrs]);
+    () => groupBases(data.items, data.staleAddrs, [], data.dailyDriver),
+    [data.items, data.staleAddrs, data.dailyDriver]);
   const base = bases.find((b) => b.id === hist.base) ?? bases[0];
 
   // Selected packs → addresses. group = all packs; A/B = the pack whose letter matches.

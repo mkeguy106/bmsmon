@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
-import { decodeHistory, decodeRangeConfigs, decodeSample, decodeSnapshot, decodeTempConfigs, decodeTrends, decodeChargeSessions, decodeNotes, decodeTrack } from "./decode";
+import { decodeHistory, decodeRangeConfigs, decodeSample, decodeSnapshot, decodeTempConfigs, decodeTrends, decodeChargeSessions, decodeNotes, decodeTrack, decodeFleetItem } from "./decode";
 
 // decodeSample / decodeFleetItem swap in our estimate once (estimate.ts): a sample with no
-// est_* decodes to the BMS reading plus explicit nulls for the estimate fields.
+// est_* decodes to the BMS reading plus explicit nulls for the estimate fields (and for the
+// recharge-by date, which the decoder always sets).
 const swapped = (soc: number) =>
-  ({ bms_soc: soc, bms_remaining_ah: null, est_soc: null, est_remaining_ah: null, est_source: null });
+  ({ bms_soc: soc, bms_remaining_ah: null, est_soc: null, est_remaining_ah: null, est_source: null, recharge_by_ms: null });
 
 
 let warn: MockInstance;
@@ -24,7 +25,7 @@ describe("decodeSample", () => {
     expect(decodeSample({ address: "A", ts_ms: 5, soc: null, eta_full_min: null, link_event: null }))
       .toEqual({ address: "A", ts_ms: 5, soc: null, eta_full_min: null, link_event: null,
         // A telemetry sample without a soc clears the BMS line and the estimate (applyEstimate).
-        bms_soc: null, bms_remaining_ah: null, est_soc: null, est_remaining_ah: null, est_source: null });
+        bms_soc: null, bms_remaining_ah: null, est_soc: null, est_remaining_ah: null, est_source: null, recharge_by_ms: null });
   });
 
   it("rejects missing or invalid identity fields (no coercion)", () => {
@@ -211,5 +212,22 @@ describe("decodeTrack", () => {
     ] });
     expect(t?.points[0].acc).toBe(12.5);
     expect(t?.points[1].acc).toBeNull();
+  });
+});
+
+describe("recharge_by_ms", () => {
+  it("is kept when it is a usable time", () => {
+    expect(decodeSample({ address: "a", ts_ms: 1, recharge_by_ms: 1_800_000_000_000 })!.recharge_by_ms)
+      .toBe(1_800_000_000_000);
+    expect(decodeFleetItem({ address: "a", ts_ms: 1, recharge_by_ms: 1_800_000_000_000 })!.recharge_by_ms)
+      .toBe(1_800_000_000_000);
+  });
+  it("an explicit null stays null, so a pack that became the daily driver loses its date", () => {
+    expect(decodeSample({ address: "a", ts_ms: 1, recharge_by_ms: null })!.recharge_by_ms).toBeNull();
+  });
+  it("garbage reads as none", () => {
+    for (const bad of ["soon", -5, 0, NaN, {}, true]) {
+      expect(decodeSample({ address: "a", ts_ms: 1, recharge_by_ms: bad })!.recharge_by_ms).toBeNull();
+    }
   });
 });

@@ -49,6 +49,8 @@ data class SampleJson(
     /** "counter" | "voltage". */
     val est_source: String? = null,
     val cells: List<Float>? = null,
+    /** When a parked pack should be recharged (epoch ms); absent for the daily driver. */
+    val recharge_by_ms: Long? = null,
 )
 
 /** The three est_* wire values for one sample. */
@@ -105,7 +107,7 @@ object CloudJson {
         etaFullMin: Float? = null,
         motionActivity: String? = null, motionConfidence: Int? = null, motionStill: Boolean? = null, motionAtMs: Long? = null,
         estSoc: Float? = null, estRemainingAh: Float? = null, estSource: String? = null,
-        cells: List<Float>? = null,
+        cells: List<Float>? = null, rechargeByMs: Long? = null,
     ): String = json.encodeToString(
         SampleJson.serializer(),
         SampleJson(tsMs, address, advertisedName, alias, groupId, state,
@@ -118,7 +120,8 @@ object CloudJson {
             etaFullMin.finiteOrNull(),
             motionActivity, motionConfidence, motionStill, motionAtMs,
             estSoc.finiteOrNull(), estRemainingAh.finiteOrNull(), estSource,
-            cells?.filter { it.isFinite() }?.takeIf { it.isNotEmpty() }),
+            cells?.filter { it.isFinite() }?.takeIf { it.isNotEmpty() },
+            recharge_by_ms = rechargeByMs),
     )
 
     /** Wrap pre-serialized sample JSON object strings into the ingest batch body bytes. */
@@ -143,6 +146,7 @@ object CloudJson {
         ranges: Map<String, RangeParams>? = null,
         phoneAlert: PhoneAlertLocal? = null,
         roster: Roster? = null,
+        dailyDriverId: String? = null,
     ): String {
         val cfg =
             TempConfigJson(
@@ -162,7 +166,10 @@ object CloudJson {
                     )
                 },
                 roster = roster?.let { r ->
-                    RosterJson(r.groups.map { RosterGroupJson(it.id, it.name) }, r.batteries.map { it.address.uppercase() })
+                    RosterJson(
+                        r.groups.map { RosterGroupJson(it.id, it.name) }, r.batteries.map { it.address.uppercase() },
+                        daily_driver = dailyDriverId,
+                    )
                 },
             )
         val text = json.encodeToString(TempConfigJson.serializer(), cfg)
@@ -214,7 +221,12 @@ data class TempConfigJson(
 data class RosterGroupJson(val id: String, val name: String)
 
 @Serializable
-data class RosterJson(val groups: List<RosterGroupJson>, val batteries: List<String>)
+data class RosterJson(
+    val groups: List<RosterGroupJson>,
+    val batteries: List<String>,
+    /** The daily-driver base's id (it follows the chair being driven), so the WebUI follows it too. */
+    val daily_driver: String? = null,
+)
 
 /** One pack's learned discharge-range bands, riding the one-way config push (latest-wins). */
 @Serializable

@@ -16,9 +16,18 @@ function fakeEvery() {
 }
 
 describe("pollRosterBases (GET /web/bases)", () => {
+  it("hands over the phone's daily driver with the bases", async () => {
+    const get = vi.fn(async () => ({ bases: roster("2012", "2016"), updated_at_ms: 1, daily_driver: "2016" }));
+    const { every } = fakeEvery();
+    const got: (string | null)[] = [];
+    pollRosterBases((_b, dd) => got.push(dd), get, every);
+    await tick();
+    expect(got).toEqual(["2016"]);
+  });
+
   it("loads at once, then again on every 60 s tick", async () => {
     const answers = [roster("2012"), roster("2012", "2024")];
-    const get = vi.fn(async () => ({ bases: answers.shift()!, updated_at_ms: 1 }));
+    const get = vi.fn(async () => ({ bases: answers.shift()!, updated_at_ms: 1, daily_driver: null }));
     const { h, every } = fakeEvery();
     const got: RosterBase[][] = [];
     pollRosterBases((b) => got.push(b), get, every);
@@ -36,7 +45,7 @@ describe("pollRosterBases (GET /web/bases)", () => {
     let fail = false;
     const get = vi.fn(async () => {
       if (fail) throw new Error("503");
-      return { bases: roster("2024"), updated_at_ms: 1 };
+      return { bases: roster("2024"), updated_at_ms: 1, daily_driver: null };
     });
     const { h, every } = fakeEvery();
     const got: RosterBase[][] = [];
@@ -50,7 +59,7 @@ describe("pollRosterBases (GET /web/bases)", () => {
   });
 
   it("stops the interval, and an answer that lands after the stop is not applied", async () => {
-    const get = vi.fn(async () => ({ bases: roster("2024"), updated_at_ms: 1 }));
+    const get = vi.fn(async () => ({ bases: roster("2024"), updated_at_ms: 1, daily_driver: null }));
     const { h, every } = fakeEvery();
     const got: RosterBase[][] = [];
     const stop = pollRosterBases((b) => got.push(b), get, every);

@@ -4,6 +4,7 @@ import { groupBases } from "../fleet";
 import {
   baseReadyAtMs, clockTime, fmtLeft, minutesLeft, packReadyAtMs, rechargePhase, rechargePlan,
   type RechargeRow,
+  baseRechargeByMs, rechargeByLabel, rechargeDue,
 } from "./recharge";
 
 const NOW = 50_000_000;
@@ -133,5 +134,31 @@ describe("recharge with an empty base", () => {
     expect(baseReadyAtMs(empty)).toBeNull();
     // Even if something marked it charging, there is no pack to be ready.
     expect(baseReadyAtMs({ ...empty, status: "charging" })).toBeNull();
+  });
+});
+
+// A parked pack's recharge-by date comes from the phone (recharge_by_ms on its sample).
+describe("baseRechargeByMs / rechargeByLabel", () => {
+  const BY = Date.UTC(2027, 0, 15, 18);
+  const NOW0 = Date.UTC(2026, 11, 6, 12);
+  const p = (address: string, o: Partial<FleetItem> = {}): FleetItem =>
+    ({ address, group_id: "2016", alias: `2016 · ${address}`, ts_ms: NOW0, soc: 96, current_a: 0, ...o });
+  const base = (items: FleetItem[], stale: string[] = []) => groupBases(items, new Set(stale))[0];
+
+  it("is the earlier of the base's packs", () => {
+    expect(baseRechargeByMs(base([p("A", { recharge_by_ms: BY + 86_400_000 }), p("B", { recharge_by_ms: BY })]))).toBe(BY);
+  });
+  it("counts a pack that is out of range: the base still needs its charge", () => {
+    expect(baseRechargeByMs(base([p("A", { recharge_by_ms: BY + 1 }), p("B", { recharge_by_ms: BY })], ["B"]))).toBe(BY);
+  });
+  it("is null when no pack carries one (the daily driver, a charging base, an old app)", () => {
+    expect(baseRechargeByMs(base([p("A"), p("B", { recharge_by_ms: null })]))).toBeNull();
+  });
+  it("reads as a date, or as now once the date has come", () => {
+    expect(rechargeByLabel(BY, NOW0, "en-US", "UTC")).toBe("recharge by Jan 15, 2027");
+    expect(rechargeByLabel(BY, BY, "en-US", "UTC")).toBe("recharge now");
+    expect(rechargeByLabel(BY, BY + 86_400_000, "en-US", "UTC")).toBe("recharge now");
+    expect(rechargeDue(BY, BY)).toBe(true);
+    expect(rechargeDue(BY, NOW0)).toBe(false);
   });
 });

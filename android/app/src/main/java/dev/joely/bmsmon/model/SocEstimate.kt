@@ -50,6 +50,12 @@ const val MAX_PARKED_AH_PER_DAY = 2f
 const val PARKED_SETTLED_MS = 24 * 3_600_000L
 /** A rate is learned only from an interval spent (all but this share) in one role. */
 private const val ROLE_MIXED_SHARE = 0.05f
+/** A parked pack is due a recharge when its estimate reaches this level (the first rung of the
+ *  default notification ladder), long before the 0 % that damages it. */
+const val RECHARGE_AT_PCT = 30f
+/** The slowest parked rate the recharge-by date is projected with, so a rate learned near zero
+ *  cannot push the date out for decades. */
+const val MIN_RECHARGE_RATE_AH_PER_DAY = 0.05f
 const val DRAIN_EMA_ALPHA = 0.5f
 /** A shorter interval gives too noisy a rate to learn from. */
 const val MIN_DRAIN_LEARN_DAYS = 1f
@@ -499,6 +505,31 @@ fun estimateOf(state: EstPackState, r: EstReading): SocEstimate {
     val source = if (lowering && byBms <= byCorrection) EstSource.VOLTAGE
     else state.correction.source ?: EstSource.COUNTER
     return SocEstimate(soc, min(ah, r.remainingAh), source)
+}
+
+/**
+ * When a parked pack should be recharged (wall-clock ms, a whole hour): the moment its estimate
+ * reaches [RECHARGE_AT_PCT] at its parked drain rate. Null for a pack on the daily driver, a
+ * charging pack, and a pack with neither a full charge seen nor a correction held (its estimate is
+ * the BMS's own counter, which a parked pack holds at 99 % for months). At or before [EstReading.tsMs]
+ * means recharge now.
+ *
+ * With a full charge seen the estimate already falls at the parked rate, so the date counts from
+ * the reading and stays put as the days pass. Without one the estimate stands still between
+ * rest-voltage corrections, so the date counts from when the correction was set.
+ */
+fun rechargeByMs(state: EstPackState, r: EstReading): Long? {
+    if (!r.parked || !usable(r) || bmsLowering(r)) return null
+    if (r.state == BatteryState.Charging && !r.regen) return null
+    val from = when {
+        state.drain.anchorAtMs != null -> r.tsMs
+        state.correction.source != null && state.correction.setAtMs > 0L -> state.correction.setAtMs
+        else -> return null
+    }
+    val rate = (state.drain.parkedAhPerDay ?: SEED_PARKED_AH_PER_DAY).coerceAtLeast(MIN_RECHARGE_RATE_AH_PER_DAY)
+    val aboveAh = estimateOf(state, r).remainingAh - r.fullChargeAh * RECHARGE_AT_PCT / 100f
+    val by = from + (aboveAh / rate * DAY_MS).toLong()
+    return by - Math.floorMod(by, 3_600_000L)
 }
 
 /** This telemetry with the estimate in [Telemetry.soc]/[Telemetry.capacityAh] and the BMS's own

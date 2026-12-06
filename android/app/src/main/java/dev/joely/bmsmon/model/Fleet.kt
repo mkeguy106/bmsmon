@@ -179,6 +179,9 @@ data class BatteryStatus(
     /** Discharge-remaining estimate for the latest sample — engine-computed once per poll,
      *  same single-writer pattern as [etaFullMin]. Null while charging or with no capacity. */
     val range: PackRange? = null,
+    /** When this parked pack should be recharged (wall-clock ms, [rechargeByMs]): engine-computed
+     *  once per poll and uploaded as the same value. Null for the daily driver and while charging. */
+    val rechargeByMs: Long? = null,
     /** `SystemClock.elapsedRealtime()` of this pack's last PARSED frame this monitoring session;
      *  null for a restored seed or a pack not heard from yet. Stamped only by MonitorEngine.onPoll
      *  (UI-16) and never persisted, so nothing restored from settings can ever read LIVE. */

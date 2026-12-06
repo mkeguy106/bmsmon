@@ -8,7 +8,7 @@ import { useStaleAddrs } from "../useStaleAddrs";
 import type { Session } from "../liveLink";
 import { visibleInterval } from "../visiblePoll";
 import type { FleetItem } from "../types";
-import { stableRosterBases, type RosterBase } from "./fleet";
+import { DAILY_DRIVER_BASE, stableRosterBases, type RosterBase } from "./fleet";
 
 // Pack staleness (90 s without telemetry, or a reported disconnect) is defined once in
 // ../freshness.ts and shared with v1. The REST fallback polls the fleet snapshot every
@@ -22,12 +22,12 @@ export const ROSTER_POLL_MS = 60_000;
  *  [apply]. A failed read applies nothing, so the caller keeps the roster it has. Returns the
  *  stop function; an answer that lands after it is dropped. */
 export function pollRosterBases(
-  apply: (bases: RosterBase[]) => void,
+  apply: (bases: RosterBase[], dailyDriver: string | null) => void,
   get: typeof getBases = getBases,
   every: (fn: () => void, ms: number) => () => void = visibleInterval,
 ): () => void {
   let alive = true;
-  const load = () => { get().then((r) => { if (alive) apply(r.bases); }).catch(() => {}); };
+  const load = () => { get().then((r) => { if (alive) apply(r.bases, r.daily_driver); }).catch(() => {}); };
   load();
   const stop = every(load, ROSTER_POLL_MS);
   return () => { alive = false; stop(); };
@@ -47,6 +47,8 @@ export interface FleetData {
   /** Every base in the phone's roster, with or without packs (GET /web/bases); [] until the
    *  phone has uploaded one. The array is replaced only when its content changes. */
   rosterBases: RosterBase[];
+  /** The phone's daily-driver base id (GET /web/bases); base 2012 until the phone names one. */
+  dailyDriver: string;
 }
 
 /**
@@ -64,6 +66,7 @@ export function useFleetData(): FleetData {
   const [session, setSession] = useState<Session>("ok");
   const [rangeParams, setRangeParams] = useState<Map<string, RangeParams>>(new Map());
   const [rosterBases, setRosterBases] = useState<RosterBase[]>([]);
+  const [dailyDriver, setDailyDriver] = useState<string>(DAILY_DRIVER_BASE);
 
   useEffect(() => connectLive(
     (f) => store.applySnapshot(f), store.applySample, setLive, { onSession: setSession }), [store]);
@@ -81,7 +84,10 @@ export function useFleetData(): FleetData {
     return () => { alive = false; stop(); };
   }, []);
   // The same array back when a poll changed nothing, so React skips the re-render.
-  useEffect(() => pollRosterBases((next) => setRosterBases((prev) => stableRosterBases(prev, next))), []);
+  useEffect(() => pollRosterBases((next, dd) => {
+    setRosterBases((prev) => stableRosterBases(prev, next));
+    setDailyDriver(dd ?? DAILY_DRIVER_BASE);
+  }), []);
 
   // v (the store version) is the real dependency: the fleet only changes when it bumps.
   const items = useMemo(
@@ -99,6 +105,6 @@ export function useFleetData(): FleetData {
   // Stable data-object identity: consumers (and their effects) only see a new
   // object when one of the fields actually changed.
   return useMemo(
-    () => ({ items, staleAddrs, live, gps, synced, session, rangeParams, rosterBases }),
-    [items, staleAddrs, live, gps, synced, session, rangeParams, rosterBases]);
+    () => ({ items, staleAddrs, live, gps, synced, session, rangeParams, rosterBases, dailyDriver }),
+    [items, staleAddrs, live, gps, synced, session, rangeParams, rosterBases, dailyDriver]);
 }

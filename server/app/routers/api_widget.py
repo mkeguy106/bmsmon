@@ -34,7 +34,8 @@ STALE_MS = 90_000
 # Inner-ring full scale, mirroring POWER_RING_FULL_W in the app and web Ring.
 POWER_FULL_W = 300
 
-# 2012 is the daily driver, so it leads the list the way it does in the WebUI.
+# The daily driver leads the list the way it does in the WebUI. It is the one the phone's
+# roster names (it follows the chair being driven); this is the fallback when it names none.
 DAILY_DRIVER_BASE = "2012"
 
 LETTERS = ["A", "B", "C", "D"]
@@ -49,7 +50,7 @@ PACK_FIELDS = (
     "soh", "cycles", "state", "remaining_ah", "full_charge_ah",
     "cell_min_v", "cell_max_v",
     "est_soc", "est_remaining_ah", "est_source",
-    "eta_full_min",
+    "eta_full_min", "recharge_by_ms",
 )
 
 
@@ -63,6 +64,14 @@ def _eta_full_min(packs: list[dict], status: str) -> float | None:
     etas = [p["eta_full_min"] for p in packs
             if p["connected"] and p.get("eta_full_min") is not None]
     return max(etas, default=None)
+
+
+def _recharge_by_ms(packs: list[dict]) -> int | None:
+    """When a parked base should be recharged: its earlier pack's date, last-known readings
+    included (a base the phone is away from still needs its charge). None when no pack
+    carries one: the daily driver, a charging base, an app that sends none."""
+    return min((p["recharge_by_ms"] for p in packs if p.get("recharge_by_ms") is not None),
+               default=None)
 
 
 def _status(packs: list[dict]) -> str:
@@ -129,6 +138,7 @@ async def groups(_key=Depends(require_api_key), pool=Depends(get_pool)):
             "label": f"Base {gid}",
             "status": status,
             "eta_full_min": _eta_full_min(packs, status),
+            "recharge_by_ms": _recharge_by_ms(packs),
             "connected": any(p["connected"] for p in packs),
             "last_seen_ms": last_seen or None,
             "packs": jsonable(packs),
@@ -140,11 +150,14 @@ async def groups(_key=Depends(require_api_key), pool=Depends(get_pool)):
         if g["id"] not in by_base:
             out.append({
                 "id": g["id"], "label": f"Base {g['id']}", "status": "offline",
-                "eta_full_min": None, "connected": False, "last_seen_ms": None,
-                "packs": [], "empty": True,
+                "eta_full_min": None, "recharge_by_ms": None, "connected": False,
+                "last_seen_ms": None, "packs": [], "empty": True,
             })
 
-    out.sort(key=lambda g: (g["id"] != DAILY_DRIVER_BASE, g["id"]))
+    daily_driver = (roster or {}).get("daily_driver") or DAILY_DRIVER_BASE
+    for g in out:
+        g["daily_driver"] = g["id"] == daily_driver
+    out.sort(key=lambda g: (not g["daily_driver"], g["id"]))
     return JSONResponse(
         {"now_ms": now_ms, "stale_ms": STALE_MS,
          "power_full_w": POWER_FULL_W, "groups": out},

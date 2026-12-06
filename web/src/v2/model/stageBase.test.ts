@@ -302,3 +302,20 @@ describe("selectStageBase with empty bases", () => {
     expect(selectStageBase(inputs([], ["2012", "2024"], { pin: { baseId: "2024", atMs: NOW } }))).toBeNull();
   });
 });
+
+// The daily driver is the phone's (GET /web/bases), not a fixed base.
+describe("selectStageBase with the phone's daily driver", () => {
+  const sel = (items: FleetItem[], dd: string) => selectStageBase({
+    bases: groupBases(items, new Set(), [], dd), seizeThreshold: 30, pin: null,
+    lastDischargeMs: new Map(), sticky: null, nowMs: NOW,
+  });
+  it("opens on it by default", () => {
+    expect(sel(fleet(), "2016")).toEqual({ baseId: "2016", reason: "default" });
+    expect(sel(fleet(), "2012")).toEqual({ baseId: "2012", reason: "default" });
+  });
+  it("breaks an equal-SOC seize tie towards it", () => {
+    const low = fleet({ "2012A": { soc: 20 }, "2016A": { soc: 20 } });
+    expect(sel(low, "2016")).toEqual({ baseId: "2016", reason: "seize" });
+    expect(sel(low, "2012")).toEqual({ baseId: "2012", reason: "seize" });
+  });
+});
