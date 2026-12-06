@@ -37,8 +37,8 @@ export function useStageBase(data: FleetData, seizeThreshold: number | null): St
   const [pin, setPin] = useLocalStorage<StagePin | null>(PIN_KEY, () => null, pinCodec);
   // The roster adds the bases that have no packs: listed in the rail, never staged.
   const bases = useMemo(
-    () => groupBases(data.items, data.staleAddrs, data.rosterBases),
-    [data.items, data.staleAddrs, data.rosterBases]);
+    () => groupBases(data.items, data.staleAddrs, data.rosterBases, data.dailyDriver),
+    [data.items, data.staleAddrs, data.rosterBases, data.dailyDriver]);
 
   const dischargeRef = useRef<ReadonlyMap<string, number>>(new Map());
   const lastDischargeMs = useMemo(() => {

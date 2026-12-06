@@ -79,19 +79,22 @@ export function seizeThresholdFrom(
 }
 
 const isFresh = (b: Base): boolean => b.packs.some((p) => p.connected);
-const dd = DAILY_DRIVER_BASE;
+/** The daily driver among [bases]: the one the phone names (`Base.dailyDriver`), else the
+ *  fallback id, whether or not that base is present. */
+const dailyDriverOf = (bases: Base[]): string =>
+  bases.find((b) => b.dailyDriver)?.id ?? DAILY_DRIVER_BASE;
 /** Deterministic tie-break: the daily driver first, then base id. */
-const before = (a: string, b: string): boolean =>
+const before = (dd: string, a: string, b: string): boolean =>
   (a === dd) !== (b === dd) ? a === dd : a.localeCompare(b) < 0;
 
 /** The base holding the newest sample (fresh packs only, or every pack); ties → before. */
-function newestBase(bases: Base[], freshOnly: boolean): string | null {
+function newestBase(bases: Base[], freshOnly: boolean, dd: string): string | null {
   let newest: { id: string; ts: number } | null = null;
   for (const b of bases) {
     for (const p of b.packs) {
       const ts = p.item.ts_ms;
       if ((freshOnly && !p.connected) || !Number.isFinite(ts)) continue;
-      if (!newest || ts > newest.ts || (ts === newest.ts && before(b.id, newest.id))) newest = { id: b.id, ts };
+      if (!newest || ts > newest.ts || (ts === newest.ts && before(dd, b.id, newest.id))) newest = { id: b.id, ts };
     }
   }
   return newest?.id ?? null;
@@ -104,11 +107,12 @@ function newestBase(bases: Base[], freshOnly: boolean): string | null {
  *  folded), or the row's regen flag. Ties go to the daily driver, then `before`. */
 /** Equal-SOC seize tie, as android `seizeCandidate`: a pack on the daily-driver base first, then
  *  the lowest pack address (ordinal string order, like Kotlin's String.compareTo). */
-const seizeTieBefore = (baseA: string, addrA: string, baseB: string, addrB: string): boolean =>
+const seizeTieBefore = (dd: string, baseA: string, addrA: string, baseB: string, addrB: string): boolean =>
   (baseA === dd) !== (baseB === dd) ? baseA === dd : addrA < addrB;
 
 function seizeLead(i: StageInputs): string | null {
   if (i.seizeThreshold == null) return null;
+  const dd = dailyDriverOf(i.bases);
   const inUse = new Set<string>();
   for (const b of i.bases) {
     if (b.packs.some((p) => p.connected && isDischarging(p.item))) inUse.add(b.id);
@@ -133,7 +137,7 @@ function seizeLead(i: StageInputs): string | null {
       const charging = p.item.state === "Charging" || (p.item.current_a ?? 0) > CHARGING_A;
       if (charging && !driving && !p.item.regen) continue;
       const addr = p.item.address;
-      if (!lead || soc < lead.soc || (soc === lead.soc && seizeTieBefore(b.id, addr, lead.id, lead.addr))) {
+      if (!lead || soc < lead.soc || (soc === lead.soc && seizeTieBefore(dd, b.id, addr, lead.id, lead.addr))) {
         lead = { id: b.id, soc, addr };
       }
     }
@@ -148,6 +152,8 @@ export function selectStageBase(inputs: StageInputs): StageSelection | null {
   if (bases.length === 0) return null;
   const i: StageInputs = bases.length === inputs.bases.length ? inputs : { ...inputs, bases };
   const byId = new Map(i.bases.map((b) => [b.id, b] as const));
+  // Judged on every base, so the phone's daily driver still breaks ties when it has no packs.
+  const dd = dailyDriverOf(inputs.bases);
 
   // 1. SEIZE
   const seized = seizeLead(i);
@@ -164,7 +170,7 @@ export function selectStageBase(inputs: StageInputs): StageSelection | null {
     for (const p of b.packs) {
       if (!p.connected || !isDischarging(p.item)) continue;
       const amps = p.item.current_a as number;
-      if (!draw || amps < draw.amps || (amps === draw.amps && before(b.id, draw.id))) draw = { id: b.id, amps };
+      if (!draw || amps < draw.amps || (amps === draw.amps && before(dd, b.id, draw.id))) draw = { id: b.id, amps };
     }
   }
   if (draw) return { baseId: draw.id, reason: "in-use" };
@@ -184,7 +190,7 @@ export function selectStageBase(inputs: StageInputs): StageSelection | null {
   // 6. DEFAULT
   const ddBase = byId.get(dd);
   if (ddBase && isFresh(ddBase)) return { baseId: dd, reason: "default" };
-  const newest = newestBase(i.bases, true) ?? newestBase(i.bases, false);
+  const newest = newestBase(i.bases, true, dd) ?? newestBase(i.bases, false, dd);
   if (newest) return { baseId: newest, reason: "default" };
   return { baseId: ddBase ? dd : i.bases[0].id, reason: "default" };
 }

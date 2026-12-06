@@ -4,6 +4,7 @@
 // forward forever. A pack that is not live stays listed, marked last known, because "are my
 // spares ready?" is exactly the question asked from away from home.
 import type { Base, BasePack } from "../fleet";
+import type { FleetItem } from "../../types";
 
 export interface RechargeRow {
   address: string;
@@ -86,4 +87,33 @@ export function clockTime(ms: number, nowMs: number): string {
   return today
     ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
     : d.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+}
+
+/** When a parked pack should be recharged, as the phone worked it out; null when it sent none. */
+export function packRechargeByMs(item: FleetItem): number | null {
+  const v = item.recharge_by_ms;
+  return v != null && Number.isFinite(v) && v > 0 ? v : null;
+}
+
+/** When a parked base should be recharged: its earlier pack's date, last-known readings
+ *  included (a base the phone is away from still needs its charge). The widget feed's rule
+ *  (`_recharge_by_ms`, server/app/routers/api_widget.py). Null when no pack carries one: the
+ *  daily driver, a charging base, an app that sends none. */
+export function baseRechargeByMs(base: Base): number | null {
+  let first: number | null = null;
+  for (const p of base.packs) {
+    const r = packRechargeByMs(p.item);
+    if (r != null && (first == null || r < first)) first = r;
+  }
+  return first;
+}
+
+/** Whether the recharge-by time has come. */
+export const rechargeDue = (byMs: number, nowMs: number): boolean => byMs <= nowMs;
+
+/** "recharge by Jan 15, 2027", or "recharge now" once the date has come. */
+export function rechargeByLabel(byMs: number, nowMs: number, locale?: string, timeZone?: string): string {
+  if (rechargeDue(byMs, nowMs)) return "recharge now";
+  const date = new Date(byMs).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric", timeZone });
+  return `recharge by ${date}`;
 }

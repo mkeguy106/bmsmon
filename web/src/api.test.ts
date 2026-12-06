@@ -61,20 +61,28 @@ describe("getBases (GET /web/bases)", () => {
     vi.stubGlobal("fetch", f);
     await expect(getBases()).resolves.toEqual({
       bases: [{ id: "2012", name: "2012" }, { id: "2024", name: "Spare" }],
-      updated_at_ms: 1796490000000,
+      updated_at_ms: 1796490000000, daily_driver: null,
     });
     expect(f).toHaveBeenCalledWith("/web/bases");
   });
   it("accepts the no-roster-yet answer", async () => {
     vi.stubGlobal("fetch", respond(200, { bases: [], updated_at_ms: 0 }));
-    await expect(getBases()).resolves.toEqual({ bases: [], updated_at_ms: 0 });
+    await expect(getBases()).resolves.toEqual({ bases: [], updated_at_ms: 0, daily_driver: null });
   });
   it("drops entries without a string id, and names a base by its id when the name is unusable", async () => {
     vi.stubGlobal("fetch", respond(200, {
       bases: [{ id: 2012, name: "n" }, null, "2016", { name: "no id" }, { id: "" }, { id: "2024", name: 7 }],
       updated_at_ms: 5,
     }));
-    await expect(getBases()).resolves.toEqual({ bases: [{ id: "2024", name: "2024" }], updated_at_ms: 5 });
+    await expect(getBases()).resolves.toEqual({ bases: [{ id: "2024", name: "2024" }], updated_at_ms: 5, daily_driver: null });
+  });
+  it("reads the phone's daily driver, and none when it is not a usable id", async () => {
+    vi.stubGlobal("fetch", respond(200, { bases: [{ id: "2016", name: "2016" }], updated_at_ms: 5, daily_driver: "2016" }));
+    expect((await getBases()).daily_driver).toBe("2016");
+    for (const bad of [null, "", 2016, ["2016"]]) {
+      vi.stubGlobal("fetch", respond(200, { bases: [], updated_at_ms: 5, daily_driver: bad }));
+      expect((await getBases()).daily_driver).toBeNull();
+    }
   });
   it("rejects a malformed body", async () => {
     vi.stubGlobal("fetch", respond(200, { bases: "2012" }));

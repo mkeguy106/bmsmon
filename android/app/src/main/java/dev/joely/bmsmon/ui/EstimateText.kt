@@ -4,6 +4,11 @@ import dev.joely.bmsmon.model.EstSource
 import dev.joely.bmsmon.model.Telemetry
 import dev.joely.bmsmon.model.rawCapacityAh
 import dev.joely.bmsmon.model.rawSoc
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 import kotlin.math.roundToInt
 
 // Text for the estimated SOC beside the BMS's own reading. Pure, so the three screens agree and the
@@ -24,3 +29,12 @@ fun bmsCapLine(t: Telemetry): String = "BMS ${t.rawCapacityAh.roundToInt()} Ah"
 
 /** The All Batteries capacity-row tail: "bms 99% · 112". */
 fun bmsListTail(t: Telemetry): String = "bms ${t.rawSoc.roundToInt()}% · ${t.rawCapacityAh.roundToInt()}"
+
+/** A parked pack's recharge-by line: "Recharge by Jan 15, 2027", or "Recharge now" once the date
+ *  ([byMs], from the engine's rechargeByMs) has come. */
+fun rechargeByText(
+    byMs: Long, nowMs: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault(),
+): String =
+    if (byMs <= nowMs) "Recharge now"
+    else "Recharge by " + DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
+        .format(Instant.ofEpochMilli(byMs).atZone(zone).toLocalDate())

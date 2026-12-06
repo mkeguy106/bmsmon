@@ -368,4 +368,28 @@ class CloudJsonTest {
         )
         assertTrue(s, !s.contains("roster"))
     }
+
+    @Test fun sampleJsonCarriesTheRechargeByDate() {
+        fun row(by: Long?) = CloudJson.sampleJson(
+            tsMs = 1L, address = "A", advertisedName = null, alias = null, groupId = null,
+            state = "Idle", soc = 99f, currentA = 0f, powerW = 0f, voltageV = 13.3f, tempC = 20f,
+            mosfetTempC = null, soh = null, fullChargeAh = 105f, remainingAh = 104.9f, cycles = null,
+            cellMinV = null, cellMaxV = null, regen = false, linkEvent = null,
+            rechargeByMs = by)
+        val s = row(1_800_000_000_000L)
+        assertTrue(s, s.contains("\"recharge_by_ms\":1800000000000"))
+        // The daily driver, a charging pack: omitted entirely.
+        assertFalse(row(null), row(null).contains("recharge_by"))
+    }
+
+    @Test fun theRosterNamesTheDailyDriver() {
+        fun cfg(daily: String?) = CloudJson.encodeTempConfig(
+            profileId = "redodo-beken-12v100",
+            t = dev.joely.bmsmon.model.TempThresholds(),
+            env = dev.joely.bmsmon.model.TempEnvelope(), unit = "F", updatedAtMs = 123L,
+            roster = dev.joely.bmsmon.model.DEFAULT_ROSTER, dailyDriverId = daily,
+        )
+        assertTrue(cfg("2016"), cfg("2016").contains("\"daily_driver\":\"2016\""))
+        assertFalse(cfg(null), cfg(null).contains("daily_driver"))
+    }
 }

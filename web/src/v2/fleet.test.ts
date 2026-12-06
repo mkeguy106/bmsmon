@@ -34,7 +34,7 @@ describe("groupBases", () => {
   it("appends a roster base that has no packs: offline, empty, no packs", () => {
     const bases = groupBases(items, new Set(), roster);
     expect(bases.map((b) => b.id)).toEqual(["2012", "2016", "2024"]);
-    expect(bases[2]).toEqual({ id: "2024", label: "Base 2024", packs: [], status: "offline", empty: true });
+    expect(bases[2]).toEqual({ id: "2024", label: "Base 2024", packs: [], status: "offline", empty: true, dailyDriver: false });
     // A roster base that has packs is the pack-built base, untouched.
     expect(bases.slice(0, 2)).toEqual(groupBases(items, new Set()));
   });
@@ -80,5 +80,23 @@ describe("deltaMv", () => {
   });
   it("returns null with no cell data", () => {
     expect(deltaMv(mk({}))).toBeNull();
+  });
+});
+
+// The daily driver follows the chair being driven: the phone names it in its roster.
+describe("groupBases daily driver", () => {
+  const items = [
+    mk({ address: "a1", alias: "2012-A", group_id: "2012" }),
+    mk({ address: "b1", alias: "2016-A", group_id: "2016" }),
+    mk({ address: "c1", alias: "2023-A", group_id: "2023" }),
+  ];
+  it("puts the phone's daily driver first and flags it", () => {
+    const bases = groupBases(items, new Set(), [], "2016");
+    expect(bases.map((b) => [b.id, b.dailyDriver])).toEqual(
+      [["2016", true], ["2012", false], ["2023", false]]);
+  });
+  it("is base 2012 while the phone has named none", () => {
+    expect(groupBases(items, new Set()).map((b) => [b.id, b.dailyDriver])).toEqual(
+      [["2012", true], ["2016", false], ["2023", false]]);
   });
 });

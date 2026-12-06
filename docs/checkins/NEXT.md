@@ -202,9 +202,14 @@ SOC" in `CLAUDE.md`). Installed while both 2012 packs were mid BMS re-anchor, so
   groups should show the star on 2016, and it should move back the same way on return.
 - **Spare low-charge notice:** a parked base's estimate now keeps falling (no 14-day stop), so the
   fleet-wide capacity notification at 30 % is its recharge reminder (~80 days before empty at
-  0.4 Ah/day). Open: a "recharge by <date>" line for parked bases (phone, web, widget).
-- **WebUI:** `DAILY_DRIVER_BASE` is still the constant "2012". Sync it only if the daily driver
-  ever really changes.
+  0.4 Ah/day).
+- **Recharge-by date (built 2026-12-06):** after the deploy and install, check that base 2016
+  shows a date about six months out and base 2023 one in early January 2027 on the phone's All
+  Batteries list, the web fleet rail and the two desktop widgets, and that base 2012 shows none.
+  At 2016's and 2023's next full charge the date should jump out again.
+- **Daily driver on the web (built 2026-12-06):** `GET /web/bases` should answer
+  `"daily_driver": "2012"` once the new app has started. The switch on the web can only be seen
+  with the real chair switch above.
 - **Done when:** one parked rate is learned and one real switch has been seen.
 
 ## Opportunistic — next time the code is touched

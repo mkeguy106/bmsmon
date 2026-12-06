@@ -131,6 +131,9 @@ class SampleIn(BaseModel):
     est_soc: RealOrNone = None
     est_remaining_ah: RealOrNone = None
     est_source: TextOrNone = None
+    # When a parked pack should be recharged (epoch ms), from the phone's estimate and its
+    # parked drain rate. Absent for the daily driver and while charging.
+    recharge_by_ms: int | None = None
 
     @field_validator("cells")
     @classmethod
@@ -153,7 +156,7 @@ class SampleIn(BaseModel):
         # entire batch instead of just this field.
         return v if v is not None and 0 <= v <= 100 else None
 
-    @field_validator("motion_at_ms")
+    @field_validator("motion_at_ms", "recharge_by_ms")
     @classmethod
     def _clip_motion_at(cls, v: int | None) -> int | None:
         # Clamp rather than reject, same rationale as _clip_conf: an unbounded int reaching
@@ -395,11 +398,12 @@ def _roster_text(v: object) -> bool:
     return type(v) is str and 0 < len(v) <= _ROSTER_TEXT_MAX and "\x00" not in v
 
 
-def valid_roster(raw: object) -> tuple[list[dict], list[str]] | None:
-    """The phone's roster as (groups, addresses), or None when it is not usable. Groups are
-    [{"id", "name"}] with unique ids; addresses follow the ingest rule and are upper-cased
-    and de-duplicated. All or nothing: one bad entry rejects the roster, because a roster
-    with an entry missing would hide a pack or a base the phone still has."""
+def valid_roster(raw: object) -> tuple[list[dict], list[str], str | None] | None:
+    """The phone's roster as (groups, addresses, daily driver), or None when it is not
+    usable. Groups are [{"id", "name"}] with unique ids; addresses follow the ingest rule and
+    are upper-cased and de-duplicated. All or nothing: one bad entry rejects the roster,
+    because a roster with an entry missing would hide a pack or a base the phone still has.
+    The daily driver is one of the group ids, else None: a bad one costs only itself."""
     if not isinstance(raw, dict):
         return None
     groups, batteries = raw.get("groups"), raw.get("batteries")
@@ -420,7 +424,10 @@ def valid_roster(raw: object) -> tuple[list[dict], list[str]] | None:
             return None
         if a.upper() not in addresses:
             addresses.append(a.upper())
-    return out_groups, addresses
+    daily = raw.get("daily_driver")
+    if type(daily) is not str or daily not in {g["id"] for g in out_groups}:
+        daily = None
+    return out_groups, addresses, daily
 
 
 def valid_phone_low_pct(v: object) -> bool:

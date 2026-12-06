@@ -85,6 +85,7 @@ import dev.joely.bmsmon.ui.ChargingBolt
 import dev.joely.bmsmon.ui.FleetActions
 import dev.joely.bmsmon.ui.RosterActions
 import dev.joely.bmsmon.ui.bmsListTail
+import dev.joely.bmsmon.ui.rechargeByText
 import dev.joely.bmsmon.ui.rememberBoltAlpha
 import dev.joely.bmsmon.ui.socText
 import dev.joely.bmsmon.ui.theme.Bm
@@ -559,6 +560,16 @@ private fun BatteryRow(
                 // The BMS's own reading, always here; fixed width so every row's text lines up.
                 Text(bmsListTail(t), color = c.text3, fontFamily = MonoFont, fontSize = 10.5.sp, maxLines = 1,
                     modifier = Modifier.width(96.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            }
+            // A parked pack: when to recharge it, long before it is empty.
+            row.status?.rechargeByMs?.let { by ->
+                val now = System.currentTimeMillis()
+                Text(
+                    rechargeByText(by, now).uppercase(),
+                    color = if (by <= now) Bm.warnText else c.text3,
+                    fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp,
+                    modifier = Modifier.alpha(if (dim) 0.5f else 1f),
+                )
             }
         }
     }

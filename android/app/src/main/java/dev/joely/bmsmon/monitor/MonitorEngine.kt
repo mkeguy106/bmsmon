@@ -31,6 +31,7 @@ import dev.joely.bmsmon.model.DriverWatch
 import dev.joely.bmsmon.model.dailyDriverFrom
 import dev.joely.bmsmon.model.groupById
 import dev.joely.bmsmon.model.observeDischarge
+import dev.joely.bmsmon.model.rechargeByMs
 import dev.joely.bmsmon.model.EngineDecision
 import dev.joely.bmsmon.model.EstPackState
 import dev.joely.bmsmon.model.EstReading
@@ -1185,14 +1186,15 @@ class MonitorEngine(
             voltageV = t.voltage, remainingAh = t.capacityAh, fullChargeAh = t.fullChargeAh, soc = t.soc,
             pendingAh = t.pendingAh, parked = group?.id != stageConfig.dailyDriverId,
         )
-        val est: SocEstimate? = synchronized(estState) {
-            if (session != currentSession || seeding || !estLoaded) null else {
+        // With it, the date a parked pack should be recharged by (null for the daily driver).
+        val (est: SocEstimate?, rechargeBy: Long?) = synchronized(estState) {
+            if (session != currentSession || seeding || !estLoaded) null to null else {
                 val key = addr.uppercase()
                 val prev = estState[key] ?: EstPackState()
                 val next = stepEstimate(prev, estReading)
                 estState[key] = next
                 if (estPersistWorthy(prev, next)) persistSocCorrections(estSnapshotLocked())
-                estimateOf(next, estReading)
+                estimateOf(next, estReading) to rechargeByMs(next, estReading)
             }
         }
         val eff = if (est == null) t else t.withEstimate(est)
@@ -1227,7 +1229,7 @@ class MonitorEngine(
             if (session != currentSession || !st.monitoring) return@update st
             accepted = true
             val fleet = st.fleet + (addr to (st.fleet[addr] ?: BatteryStatus()).copy(
-                telemetry = eff, reachable = true, etaFullMin = etaFullMin, range = range,
+                telemetry = eff, reachable = true, etaFullMin = etaFullMin, range = range, rechargeByMs = rechargeBy,
                 lastFrameAtElapsedMs = frameAt, frameIntervalMs = cadence,
             ))
             var peakP = st.peakPowerW
@@ -1263,7 +1265,7 @@ class MonitorEngine(
             addr, roster.batteryAt(addr)?.advertisedName, roster.batteryAt(addr)?.alias,
             group?.id, t, now, regen, uploadFix?.lat, uploadFix?.lon, uploadFix?.accuracyM, etaFullMin,
             motion?.activity, motion?.confidence, gate.still, motion?.atMs,
-            est = est,
+            est = est, rechargeByMs = rechargeBy,
         )
         if (logging) {
             val header = profile.responseHeader

@@ -899,6 +899,7 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch { store.setDailyDriver(g.id) }
         pushStageConfig()
+        enqueueCapacityConfig()   // the roster upload names the daily driver, so the WebUI follows it
         // Not monitoring: choosing a daily driver also puts it on the stage (unchanged behaviour) —
         // the engine owns the stage now, so ask it.
         if (!monitoring) engine.forceStage(StageTarget.Base(g.id))
@@ -1336,7 +1337,8 @@ class BatteryViewModel(app: Application) : AndroidViewModel(app) {
         val roster = _state.value.roster
         viewModelScope.launch {
             store.setPendingTempConfig(
-                CloudJson.encodeTempConfig(profileId, t, env, unit, clockMs(), seizeSoc, alertsOn, ranges, phoneAlert, roster),
+                CloudJson.encodeTempConfig(
+                    profileId, t, env, unit, clockMs(), seizeSoc, alertsOn, ranges, phoneAlert, roster, _state.value.dailyDriverId),
             )
         }
     }

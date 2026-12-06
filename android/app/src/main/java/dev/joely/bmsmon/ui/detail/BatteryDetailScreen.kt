@@ -39,6 +39,7 @@ import dev.joely.bmsmon.model.freshnessLabel
 import dev.joely.bmsmon.model.groupOf
 import dev.joely.bmsmon.model.rawCapacityAh
 import dev.joely.bmsmon.ui.detailSocText
+import dev.joely.bmsmon.ui.rechargeByText
 import dev.joely.bmsmon.ui.theme.Bm
 import dev.joely.bmsmon.ui.theme.MonoFont
 
@@ -123,6 +124,10 @@ fun BatteryDetailScreen(state: UiState, sessions: List<SessionEntity>, onBack: (
                         KeyVal("SOH", "${tele.soh} %", mono = true)
                         KeyVal("Cycles", tele.cycles.toString(), mono = true)
                         KeyVal("Capacity", "%.1f / %.1f Ah  (BMS %.1f)".format(tele.capacityAh, tele.fullChargeAh, tele.rawCapacityAh), mono = true)
+                        // A parked pack: the date its estimate reaches the recharge level.
+                        address?.let { state.fleet[it]?.rechargeByMs }?.let { by ->
+                            KeyVal("Recharge", rechargeByText(by, System.currentTimeMillis()).removePrefix("Recharge "))
+                        }
                         KeyVal("Voltage", "%.2f V".format(tele.voltage), mono = true)
                         KeyVal("Current", "%.2f A".format(tele.current), mono = true)
                         KeyVal("Power", "%.1f W".format(tele.powerW), mono = true)

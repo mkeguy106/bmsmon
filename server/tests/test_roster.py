@@ -55,7 +55,7 @@ def _addrs(rows):
 async def test_no_roster_means_no_bases(client):
     r = await client.get("/web/bases", headers=USER)
     assert r.status_code == 200
-    assert r.json() == {"bases": [], "updated_at_ms": 0}
+    assert r.json() == {"bases": [], "updated_at_ms": 0, "daily_driver": None}
 
 
 async def test_bases_need_a_viewer(client):
@@ -69,7 +69,7 @@ async def test_config_push_stores_the_roster(app, client):
                     roster={"groups": GROUPS, "batteries": [A, B]})
     assert r.status_code == 200
     r = await client.get("/web/bases", headers=USER)
-    assert r.json() == {"bases": GROUPS, "updated_at_ms": 5000}
+    assert r.json() == {"bases": GROUPS, "updated_at_ms": 5000, "daily_driver": None}
 
 
 async def test_an_older_roster_never_replaces_a_newer_one(app, client):
@@ -80,7 +80,7 @@ async def test_an_older_roster_never_replaces_a_newer_one(app, client):
     await _push(client, priv, device_id, updated_at_ms=4000,
                 roster={"groups": GROUPS[:1], "batteries": [A]})
     r = await client.get("/web/bases", headers=USER)
-    assert r.json() == {"bases": GROUPS, "updated_at_ms": 5000}
+    assert r.json() == {"bases": GROUPS, "updated_at_ms": 5000, "daily_driver": None}
 
 
 async def test_a_push_without_a_roster_leaves_it_alone(app, client):
@@ -90,7 +90,7 @@ async def test_a_push_without_a_roster_leaves_it_alone(app, client):
                 roster={"groups": GROUPS, "batteries": [A, B]})
     assert (await _push(client, priv, device_id, updated_at_ms=6000)).status_code == 200
     r = await client.get("/web/bases", headers=USER)
-    assert r.json() == {"bases": GROUPS, "updated_at_ms": 5000}
+    assert r.json() == {"bases": GROUPS, "updated_at_ms": 5000, "daily_driver": None}
 
 
 async def test_a_malformed_roster_is_ignored_and_the_push_still_succeeds(app, client):
@@ -174,8 +174,8 @@ async def test_groups_feed_lists_a_base_with_no_packs(app, client):
     assert [g["id"] for g in groups] == ["2012", "2024"]
     assert groups[0]["empty"] is False and len(groups[0]["packs"]) == 2
     assert groups[1] == {"id": "2024", "label": "Base 2024", "status": "offline",
-                         "eta_full_min": None, "connected": False, "last_seen_ms": None,
-                         "packs": [], "empty": True}
+                         "eta_full_min": None, "recharge_by_ms": None, "connected": False,
+                         "last_seen_ms": None, "packs": [], "empty": True, "daily_driver": False}
 
 
 async def test_groups_feed_without_a_roster_is_unchanged_but_for_the_flag(app, client):

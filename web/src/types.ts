@@ -11,6 +11,9 @@ export interface Sample {
   /** Our estimated state of charge, from the server (null/absent: no correction applies). */
   est_soc?: number | null; est_remaining_ah?: number | null;
   est_source?: "counter" | "voltage" | null;
+  /** When a parked pack should be recharged (epoch ms), worked out by the phone. Null/absent
+   *  for the daily driver's packs and while charging. */
+  recharge_by_ms?: number | null;
   /** Decode-internal (applyEstimate), never on the wire: the BMS's own reading, which `soc` /
    *  `remaining_ah` no longer carry once the estimate is swapped in. */
   bms_soc?: number | null; bms_remaining_ah?: number | null;

@@ -69,7 +69,11 @@ export const getAlertConfig = async (): Promise<AlertConfig> => {
 // GET /web/bases — every base in the phone's roster, with or without packs. `bases` is []
 // (and updated_at_ms 0) until the phone has uploaded a roster. Entries without a usable id
 // are dropped; a base with no usable name is named by its id.
-export const getBases = async (): Promise<{ bases: RosterBase[]; updated_at_ms: number }> => {
+// daily_driver is the phone's daily-driver base id (it follows the chair being driven), null
+// when the phone has named none.
+export const getBases = async (): Promise<{
+  bases: RosterBase[]; updated_at_ms: number; daily_driver: string | null;
+}> => {
   const r = await fetch("/web/bases").then(j);
   if (!isObj(r) || !Array.isArray(r.bases)) throw new Error("malformed /web/bases response");
   const bases: RosterBase[] = [];
@@ -77,7 +81,10 @@ export const getBases = async (): Promise<{ bases: RosterBase[]; updated_at_ms: 
     if (!isObj(b) || typeof b.id !== "string" || b.id === "") continue;
     bases.push({ id: b.id, name: typeof b.name === "string" && b.name !== "" ? b.name : b.id });
   }
-  return { bases, updated_at_ms: Number.isFinite(r.updated_at_ms) ? (r.updated_at_ms as number) : 0 };
+  return {
+    bases, updated_at_ms: Number.isFinite(r.updated_at_ms) ? (r.updated_at_ms as number) : 0,
+    daily_driver: typeof r.daily_driver === "string" && r.daily_driver !== "" ? r.daily_driver : null,
+  };
 };
 
 export const getDevices = async (): Promise<{ devices: DeviceRow[] }> => {

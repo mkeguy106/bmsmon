@@ -1,5 +1,7 @@
 import type { FleetItem } from "../types";
 
+/** The daily driver until the phone names one (GET /web/bases `daily_driver`). The phone's
+ *  follows the chair being driven; read it from `Base.dailyDriver` / `FleetData.dailyDriver`. */
 export const DAILY_DRIVER_BASE = "2012";
 
 export const isCharging = (i: FleetItem): boolean => (i.current_a ?? 0) > 0.1;
@@ -19,6 +21,8 @@ export interface Base {
   /** A base the phone's roster lists that has no packs (GET /web/bases): packs is [] and
    *  status "offline". It is shown, but never staged and never counted in a pack figure. */
   empty: boolean;
+  /** The phone's daily driver (the chair in use day to day); every other base is parked. */
+  dailyDriver: boolean;
 }
 /** One base of the phone's roster, with or without packs (GET /web/bases). */
 export interface RosterBase { id: string; name: string }
@@ -43,9 +47,11 @@ function baseStatus(packs: BasePack[]): BaseStatus {
 }
 
 /** The fleet as bases: one per group of packs, plus one empty base for each roster base that
- *  has no packs. With no roster the result is the pack-built bases alone. */
+ *  has no packs. With no roster the result is the pack-built bases alone. [dailyDriver] is the
+ *  phone's daily-driver base id: it is flagged and sorts first. */
 export function groupBases(
   items: FleetItem[], staleAddrs: Set<string>, rosterBases: readonly RosterBase[] = [],
+  dailyDriver: string = DAILY_DRIVER_BASE,
 ): Base[] {
   const byBase = new Map<string, FleetItem[]>();
   for (const i of items) {
@@ -58,16 +64,18 @@ export function groupBases(
     const packs: BasePack[] = sorted.map((item, n) => ({
       item, letter: LETTERS[n] ?? String(n + 1), connected: !staleAddrs.has(item.address),
     }));
-    bases.push({ id, label: `Base ${id}`, packs, status: baseStatus(packs), empty: false });
+    bases.push({ id, label: `Base ${id}`, packs, status: baseStatus(packs), empty: false,
+      dailyDriver: id === dailyDriver });
   }
   const seen = new Set(byBase.keys());
   for (const { id } of rosterBases) {
     if (seen.has(id)) continue;
     seen.add(id);
-    bases.push({ id, label: `Base ${id}`, packs: [], status: "offline", empty: true });
+    bases.push({ id, label: `Base ${id}`, packs: [], status: "offline", empty: true,
+      dailyDriver: id === dailyDriver });
   }
   return bases.sort((a, b) =>
-    a.id === DAILY_DRIVER_BASE ? -1 : b.id === DAILY_DRIVER_BASE ? 1 : a.id.localeCompare(b.id));
+    a.dailyDriver !== b.dailyDriver ? (a.dailyDriver ? -1 : 1) : a.id.localeCompare(b.id));
 }
 
 /** Newest telemetry timestamp across a base's packs — "last seen" for offline bases. */

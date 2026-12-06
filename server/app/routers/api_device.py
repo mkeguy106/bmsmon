@@ -361,8 +361,8 @@ async def _apply_roster(conn, request: Request, device_id: str, cfg) -> None:
                            "(repeats for this device suppressed for %.0f s)",
                            device_id, REJECT_LOG_INTERVAL_S)
         return
-    groups, addresses = roster
-    await q.upsert_roster(conn, device_id, groups, addresses, cfg.updated_at_ms)
+    groups, addresses, daily_driver = roster
+    await q.upsert_roster(conn, device_id, groups, addresses, cfg.updated_at_ms, daily_driver)
 
 
 @router.post("/ingest", response_model=IngestResponse)

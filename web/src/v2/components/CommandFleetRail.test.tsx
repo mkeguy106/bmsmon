@@ -40,3 +40,23 @@ describe("CommandFleetRail empty base", () => {
     expect(html).not.toContain("NO BATTERIES");
   });
 });
+
+// A parked base: when to recharge it (the phone's recharge_by_ms, the earlier pack's).
+describe("CommandFleetRail recharge-by", () => {
+  const railOf = (list: FleetItem[]) => renderToStaticMarkup(
+    <CommandFleetRail stageBaseId="2012" onStage={() => {}} bases={groupBases(list, new Set())} />,
+  ).replace(/<!-- -->/g, "");
+  it("shows the date for a base whose packs carry one", () => {
+    const by = new Date(NOW + 40 * 86_400_000);
+    const html = railOf([...items, pack("16A", "2016", { recharge_by_ms: by.getTime() }),
+      pack("16B", "2016", { recharge_by_ms: by.getTime() + 86_400_000 })]);
+    expect(html.split("recharge by ").length - 1).toBe(1);
+    expect(html).toContain(String(by.getFullYear()));
+  });
+  it("says now once the date has passed", () => {
+    expect(railOf([...items, pack("16A", "2016", { recharge_by_ms: NOW - 1000 })])).toContain("recharge now");
+  });
+  it("shows nothing for a base without one", () => {
+    expect(railOf(items)).not.toContain("recharge");
+  });
+});

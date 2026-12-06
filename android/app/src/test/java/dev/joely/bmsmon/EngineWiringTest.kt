@@ -271,8 +271,8 @@ class EngineWiringTest {
         assertTrue(Regex("@Volatile\\s+private var seeding = false").containsMatchIn(src))
         val onPoll = onPollBody
         assertTrue(onPoll.contains(
-            "val est: SocEstimate? = synchronized(estState) { " +
-                "if (session != currentSession || seeding || !estLoaded) null else {"))
+            "val (est: SocEstimate?, rechargeBy: Long?) = synchronized(estState) { " +
+                "if (session != currentSession || seeding || !estLoaded) null to null else {"))
         assertFalse("no gate read outside the lock", onPoll.contains("if (seeding || !estLoaded) null else synchronized"))
         assertTrue(onPoll.contains("val eff = if (est == null) t else t.withEstimate(est)"))
     }
@@ -340,5 +340,24 @@ class EngineWiringTest {
             .map { File(it, "dev/joely/bmsmon/BatteryViewModel.kt") }.first { it.isFile }
             .readText().replace(Regex("\\s+"), " ")
         assertTrue(vm.contains("engine.dailyDriverDetected.collect { id -> if (id != _state.value.dailyDriverId) setDailyDriver(id) }"))
+    }
+
+    // The recharge-by date of a parked pack: worked out once per frame beside the estimate, shown
+    // from BatteryStatus and uploaded as the same value.
+    @Test fun theRechargeByDateIsComputedOnceAndCarriedToTheScreenAndTheUpload() {
+        val poll = flat.substringAfter("private fun onPoll(session: Long,").substringBefore("private fun noteDriving(")
+        assertTrue(poll.contains("estimateOf(next, estReading) to rechargeByMs(next, estReading)"))
+        assertTrue(poll.contains("etaFullMin = etaFullMin, range = range, rechargeByMs = rechargeBy,"))
+        assertTrue(poll.contains("est = est, rechargeByMs = rechargeBy, )"))
+    }
+
+    // The daily driver reaches the server with the roster, and a change of daily driver queues a push.
+    @Test fun aDailyDriverChangeIsUploaded() {
+        val vm = listOf("src/main/java", "app/src/main/java")
+            .map { File(it, "dev/joely/bmsmon/BatteryViewModel.kt") }.first { it.isFile }
+            .readText().replace(Regex("\\s+"), " ")
+        val set = vm.substringAfter("fun setDailyDriver(id: String) {").substringBefore("fun ")
+        assertTrue(set.contains("enqueueCapacityConfig()"))
+        assertTrue(vm.contains("phoneAlert, roster, _state.value.dailyDriverId)"))
     }
 }
