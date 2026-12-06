@@ -1020,6 +1020,27 @@ pack's notification mid-drive and re-alarms it once the charge latch expires.
 - **Roster.** Only roster members can seize, and a memberless target falls back to the daily driver, then the first populated base, instead of a blank stage (UI-29).
 - `Settings › Alerts` carries the **"Pull low packs to stage"** toggle (default ON, phone-only) and the "Pull to stage at" level chips; fleet-wide notifications fire regardless.
 
+**The daily driver is detected from driving (2026-12-05).** The owner uses one chair at a time and
+now and then moves another a few feet; the Pixel rides the chair in use. So the engine keeps, per
+base, the wall-clock minutes in which a pack of it discharged (`DriverWatch`, `model/DailyDriver.kt`,
+pure), and a base other than the daily driver that was driven in `DRIVER_MIN_ACTIVE_MIN` (8)
+separate minutes within `DRIVER_WINDOW_MS` (60 min), and in more of them than the current daily
+driver, becomes the daily driver (`dailyDriverFrom`).
+- **Basis** (prod, 160 days to 2026-12-05): the daily driver discharged in 172–306 separate minutes a
+  day; a spare that was only moved discharged in 1 or 2, on each of 13 occasions. Replayed over base
+  2012's 162 starts of use (first driving after 6 h without any), the rule fires after a median of
+  11 min, 20 at p90, 45 at worst; 155 of 162 within 30 min, all within 60.
+- **Wiring:** `MonitorEngine.noteDriving` runs on every accepted discharging frame, so it works with
+  no app open. It updates the engine's `StageConfig.dailyDriverId`, saves the setting and emits
+  `dailyDriverDetected`, which a running ViewModel mirrors through its own `setDailyDriver`. The
+  watch is in memory, so a restart starts counting again.
+- The star in Settings › Battery groups still sets it by hand; driving another base changes it again.
+- **What follows the daily driver:** stage and seize ties, the base filters, and the estimator's
+  drain rate (the daily driver's standby and phone load against a parked base's, see "Standby
+  drain"). A base that stops being the daily driver changes role at its next frame.
+- **Not synced:** the WebUI still has `DAILY_DRIVER_BASE = "2012"` (`web/src/v2/fleet.ts`: sort
+  order, the "Daily driver" label, the History default), and the server has no daily-driver notion.
+
 **Estimated SOC ("our estimate", 2026-11-18; spec `docs/superpowers/specs/2026-11-18-soc-estimate-design.md`).**
 Every display and decision shows the phone's own per-pack SOC/remaining Ah, with the BMS's reading
 kept on screen, muted. Two failures it exists for, both seen on this fleet: **(1) missed full-detect
@@ -1073,7 +1094,9 @@ JVM-tested module `model/SocEstimate.kt` (no Android imports, no clock); the eng
   voltage is in the steep middle, `STEEP_MIN_V` 13.12 V up to `STEEP_MAX_V` 13.20 V (2026-12-05: on
   2012-A a 30-min rest at 13.161 V read 54 % against a drain estimate of 65 % and a truth of ~62;
   the 10-point rule fired and the estimate stayed 8 points low until the next full charge, 28 % at
-  a true 35 %). A spare at 99 % on the BMS still corrects there. Once VOLTAGE-sourced it **follows down** on each rested reading
+  a true 35 %). A pack parked for a day or more (`PARKED_SETTLED_MS`, see the drain model) corrects
+  at 10 points there too: its voltage has fully relaxed, which the table reads right or high, never
+  low. A spare at 99 % on the BMS still corrects there. Once VOLTAGE-sourced it **follows down** on each rested reading
   whenever voltage is more than `FOLLOW_DOWN_MARGIN_PTS` (3) below the estimate, so a draining spare
   tracks its voltage. Voltage only ever raises the correction; post-charge surface charge reads high,
   so it cannot fire falsely.
@@ -1100,9 +1123,23 @@ JVM-tested module `model/SocEstimate.kt` (no Android imports, no clock); the eng
     0–8 Ah/day; after an unseen charge that did not clamp. A pause inside a charge keeps counting;
     any discharge starts the count again. The charge's Ah are `current × time between frames`,
     held in memory (`ChargeSeg`), so an app restart mid-charge costs that charge's lesson.
-  - The drain stops growing `MAX_DRAIN_DAYS` (14) after the anchor. **A pack shelved after a full
-    charge is therefore under-read by up to ~35 Ah** (it no longer has the chair's load); accepted,
-    it is the safe direction, and only the next full charge clears it.
+  - **Two rates, by role (2026-12-05).** `ahPerDay` is the daily driver's rate (its electronics are
+    on all day and the phone charges from it). A base that is not the daily driver is **parked** and
+    drains at `parkedAhPerDay` (seed `SEED_PARKED_AH_PER_DAY` 0.4: base 2016, parked 151 days
+    2026-06-28…11-26, took 57–60 Ah per pack to refill; base 2023 came out near 0.27 from voltage).
+    The engine passes the role with every frame (`EstReading.parked` = the pack's base is not
+    `StageConfig.dailyDriverId`), and the time since the anchor is split: `parkedMs` (closed parked
+    time) and `parkedSinceMs` (the open parked span). `drainAh` = driver rate × driver days (stops
+    growing after `MAX_DRAIN_DAYS` 14 of them) + parked rate × parked days, **with no stop**, so a
+    parked base's estimate keeps falling until its low-pack notification fires. Before this, every
+    pack drained at the daily driver's 2.5 Ah/day for 14 days and then froze: base 2016 read 78–79 %
+    at a real ~96 % nine days after its charge.
+  - A full charge teaches the rate of the role the pack held since the last one: the driver rate
+    when it was parked for under 5 % of the interval (1–14 days, as before), the parked rate when
+    it was parked for over 95 % of it and for at least `MIN_PARKED_LEARN_DAYS` (7; at most
+    `MAX_PARKED_AH_PER_DAY` 2), neither when the interval was split.
+  - A state saved before roles existed (`parkedMs` null) that is found parked counts as parked
+    since its anchor; found on the daily driver it is unchanged.
   - The rest-voltage rule holds only what the drain does not (`wanted − drainAh`), so the two are
     never counted twice. A BMS re-anchor drops the anchor: no drain term until the next full charge.
   - Backtest on the 24 full charges of both 2012 packs since 2026-09: error at charge start mean
@@ -1159,9 +1196,9 @@ JVM-tested module `model/SocEstimate.kt` (no Android imports, no clock); the eng
   makes the swap case right (a spare corrected to ~60 % at home counts down from ~60 on the chair, not
   from 99) and is changed only by the rules above; the next real full-detect clears it. Persisted per
   address in `SettingsStore` (`soc_corrections_by_address`, `PersistedEst`:
-  `addr=correctionAh|SOURCE|setAtMs|lastRawAh|anchorAtMs|ahPerDay|anchorRawAh` joined by `;`; a
-  three-part entry from before the last raw was kept and a four-part one from before the drain model
-  decode without them, a bad last raw or drain field costs only itself, other malformed entries are
+  `addr=correctionAh|SOURCE|setAtMs|lastRawAh|anchorAtMs|ahPerDay|anchorRawAh|parkedAhPerDay|parkedMs|parkedSinceMs`
+  joined by `;`; a three-part entry from before the last raw was kept, a four-part one from before
+  the drain model and a seven-part one from before the roles decode without them, a bad last raw or drain field costs only itself, other malformed entries are
   dropped individually). The **last raw remaining Ah** is persisted so the unseen-charge rule survives
   a restart: without it a spare charged to a clamped full while the app was down kept its ~39 Ah
   VOLTAGE correction and read ~60 % when full. Rest and taper tracking are memory-only. The engine

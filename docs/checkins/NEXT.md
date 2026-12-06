@@ -190,6 +190,21 @@ SOC" in `CLAUDE.md`). Installed while both 2012 packs were mid BMS re-anchor, so
 - **Done when:** two full charges are in, the learned rate matches SQL within 0.5 Ah/day, and the
   ETA decision is made.
 
+## Daily-driver detection and the parked drain rate — installed 2026-12-05
+
+- **Parked rate:** at the next full charge of base 2016 (parked since 2026-11-27), check that
+  `parkedAhPerDay` is learned (the interval must be ≥ 7 days, all parked) and compare it with the
+  0.4 Ah/day seed. Base 2023 has no anchor yet: its first full charge sets one, the second teaches.
+- **Detection:** not yet seen on a real change of chair. When the owner next drives base 2016 for
+  an outing, the log should read `daily driver: 2012 -> 2016` within the hour, Settings › Battery
+  groups should show the star on 2016, and it should move back the same way on return.
+- **Spare low-charge notice:** a parked base's estimate now keeps falling (no 14-day stop), so the
+  fleet-wide capacity notification at 30 % is its recharge reminder (~80 days before empty at
+  0.4 Ah/day). Open: a "recharge by <date>" line for parked bases (phone, web, widget).
+- **WebUI:** `DAILY_DRIVER_BASE` is still the constant "2012". Sync it only if the daily driver
+  ever really changes.
+- **Done when:** one parked rate is learned and one real switch has been seen.
+
 ## Opportunistic — next time the code is touched
 
 - **Settings › Battery saver "Motion sensing active" line:** both permission states (granted /
