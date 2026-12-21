@@ -1083,9 +1083,9 @@ JVM-tested module `model/SocEstimate.kt` (no Android imports, no clock); the eng
   for `REST_MIN_MS` 30 min, tracked in memory; any nonzero reading or a gap over `REST_GAP_MS` 10 min
   restarts it (spares poll every 10 s, so a spare is rested 30 min after the phone first sees it).
   `voltageSoc()` interpolates linearly in integer mV between these points (rested ≥ 30 min after
-  discharge, 2012 packs), 21 % at or below 12.90 V (a ceiling; below 12.97 V is extrapolated, lower
-  only means a lower estimate; the one measured point, 2026-11-26, is 12.889 V after a 61 min rest
-  at a true 24.6 %), and **null at or above `VOLTAGE_PLATEAU_V` 13.30 V** (the top plateau,
+  discharge, 2012 packs), 21 % at or below 12.90 V (a ceiling; lower only means a
+  lower estimate; measured below 12.97 V: 12.889 V at a true 24.6 % on 2026-11-26, 12.965 V at 28.2 %
+  and 12.955 V at 30.3 % on 2026-12-15, each after about an hour's rest), and **null at or above `VOLTAGE_PLATEAU_V` 13.30 V** (the top plateau,
   ~72–95 %):
 
   | V | 12.90 | 12.97 | 13.01 | 13.05 | 13.11 | 13.13 | 13.15 | 13.17 | 13.19 | 13.21 | 13.23 | 13.29 |
@@ -1151,6 +1151,10 @@ JVM-tested module `model/SocEstimate.kt` (no Android imports, no clock); the eng
     never counted twice. A BMS re-anchor drops the anchor: no drain term until the next full charge.
   - Backtest on the 24 full charges of both 2012 packs since 2026-09: error at charge start mean
     −0.9 Ah, mean |error| 1.1, worst −3.4 (low), against +15…+17 mean and +27 worst for the counter.
+  - Field-checked 2026-12-15 (`docs/calibration-checkin-2026-12-15.md`): 9.6 days after a full charge,
+    still on the 2.5 seed, the estimate was 3.2 Ah (A) and 0.3 Ah (B) high. Both packs then learned
+    their first rate, 2.83 and 2.53 Ah/day (a first learn replaces the seed, later ones are blended).
+    The rate is not uploaded; read it as `(remaining_ah − est_remaining_ah) / days` since the charge end.
   - **Charge ETA on an estimated pack (2026-11-26):** `eta_full_min` uses the estimate, which is in
     real Ah and reaches full when a taper-ended charge ends. So for a pack that carries an estimate
     (`estSource != null`) `estimateChargeMinutes(estimated = true)` is
@@ -1160,7 +1164,9 @@ JVM-tested module `model/SocEstimate.kt` (no Android imports, no clock); the eng
     any current (2026-12-05: over 34 taper-ended charges the end came 9.1–17.3 min after the first
     frame at 13.70 V; without it an estimate 8–10 Ah low read 148 and 199 min with 3 min left as the
     current fell). The figure is only as good as the estimate: that night it ran 55–80 min long from
-    plug-in because the estimate started 7–9 Ah low. Basis, 30 full charges of both 2012 packs 2026-09…11: the
+    plug-in because the estimate started 7–9 Ah low. An estimate that starts high reaches full early,
+    and the ETA is then null while the pack still charges (2012-A, the last 20 min on 2026-12-15;
+    open in `docs/checkins/NEXT.md`). Basis, 30 full charges of both 2012 packs 2026-09…11: the
     last 10.5 Ah took 80.2–84.3 min against 78.3–80.8 at the bulk current, the last 2.1 Ah 17.6–20.0
     against 15.6–16.2. The learned tail (~70 min) is the time the raw counter spends above 98 %
     while the charger puts the drift back; added to an estimate that already counts the drift it
@@ -1279,8 +1285,9 @@ JVM-tested module `model/SocEstimate.kt` (no Android imports, no clock); the eng
     Health under each parked pack's status. The desktop widget prints it above its footer, also
     while the base is out of range. The TV card does not show it.
   - **Deploy order: server first, then the APK**; an older server ignores the key.
-- **Calibration debt.** Below 12.97 V the table rests on one low run (2026-11-26, base 2012 to ~25 %);
-  the owner is repeating it (`docs/checkins/NEXT.md`, "Rest-voltage → SOC table: measure below 12.97 V").
+- **Table accuracy.** At the low end (12.89–12.97 V) it was within 4 points on two low runs of base
+  2012 (2026-11-26 and 12-15), and is confirmed as it stands. In the steep band an hour's rest read up
+  to 12 points low and an overnight one up to 12 high (2026-12-09…14).
   On a spare shelved since July the table read between right and 6 points high at 13.06 V (base
   2016's first charge, `docs/calibration-checkin-2026-11-26-base-2016.md`); not refitted on one charge.
   At 13.03–13.05 V after a 67 min rest it was within 2 points on both 2012 packs (2026-12-05,

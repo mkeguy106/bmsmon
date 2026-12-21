@@ -76,6 +76,11 @@ two packs: each BMS balances only its own cells.
 - **2026-12-05 charge: a fourth miss in a row.** 2012-B peaked at 13.999 V (cell max 3.522 V), its
   counter left at 117.23 Ah; 2012-A peaked at 14.377 V (cell max 3.619 V) and clamped to 105.
   Lag 139 s / 0.31 Ah. Flat since 11-16.
+- **2026-12-15 charge: 2012-B hit full-detect**, the first time since 11-04, at a peak of 14.006 V
+  (cell max 3.524 V); its counter clamped to 105. 2012-A peaked at 14.354 V (cell max 3.613 V). Lag
+  148 s / 0.32 Ah, still flat, so the imbalance is unchanged and B's threshold lies between 13.999
+  and 14.006 V. The act trigger stands. The balancer's parts were ordered 2026-12-05; the lag at
+  the first full charges after it is fitted is its test.
 - **Query:** `min(ts) filter (where voltage_v >= 13.7)` per address per charge night, over
   `state = 'Charging'` rows (worked example in the 2026-11-12 session).
 
@@ -111,27 +116,6 @@ evidently not on live chargers, though `share.py` and the stage logic assume the
   the letters reversed.
 - **Done when:** the spares are recharged or their chargers checked (the cross-check decision is made).
 
-**Rest-voltage → SOC table: measure below 12.97 V.** Added 2026-11-18, re-scoped 2026-11-25. The
-table was refit on 2026-11-25 against charger-delivered Ah (`docs/calibration-checkin-2026-11-25.md`);
-the first fit used the BMS counter and read ~15–20 points high. What is still not measured is the
-low knee: the 12.90 V → 21 % point is extrapolated, and 12.97–13.11 V rests on a handful of rest
-episodes. The owner will run base 2012 down to about 20 % a few times to supply the data.
-- **Where it lives:** `VOLTAGE_TABLE`, `VOLTAGE_PLATEAU_V` (13.30 V), `FIRST_VOLTAGE_MARGIN_PTS` (10) and
-  `FOLLOW_DOWN_MARGIN_PTS` (3) in `android/app/src/main/java/dev/joely/bmsmon/model/SocEstimate.kt`
-  (tests in `SocEstimateTest.kt`; the table is also in `CLAUDE.md`'s "Estimated SOC").
-- **Method (do not use `remaining_ah / full_charge_ah` as truth):** between two full charges, true
-  remaining = counter − drift, with the drift fixed at the next charge start by the Ah the charger
-  delivers and spread linearly in time. Skip intervals where the BMS re-anchored (`pendingAh`).
-- **First low run, 2026-11-26** (`docs/calibration-checkin-2026-11-26.md`): 2012-A rested 61 min at
-  12.889 V with a true 25.8 Ah (24.6 %); the table said 21 %. October's post-re-anchor charge had
-  the table 3–4 points high at 12.97–12.99 V, so nothing was changed. The owner is running the
-  base down again (about 20 %, one hour of rest, then a full charge).
-- **Second run, 2026-12-05** (`docs/calibration-checkin-2026-12-05.md`): stopped at ~35 %, so not
-  below 12.97 V. After a 67 min rest the table read 37 % at 13.047 V against a true 34.8 % (2012-A)
-  and 35 % at 13.027 V against at most 36.8 % (2012-B). The low end still rests on one run.
-- **Done when:** at least two clean rests below 12.97 V are in the cloud data and the table's low
-  end is re-fit or confirmed.
-
 **Decide whether to upload `pendingAh`.** Added 2026-11-25. The BMS's pending counter correction
 is parsed on the phone but is not in Room or the upload, so a re-anchor shows in prod only as
 `est_remaining_ah − remaining_ah`. Until the parser fix the value leaked into `full_charge_ah` (as
@@ -141,54 +125,26 @@ is parsed on the phone but is not in Room or the upload, so a re-anchor shows in
   `SampleIn`, and a Room column so the one-time replay can see a re-anchor.
 - **Done when:** decided, and built if yes.
 
-**Standby-drain estimate: confirm it in the field.** Added 2026-11-25 (`DrainModel`, "Estimated
-SOC" in `CLAUDE.md`). Installed while both 2012 packs were mid BMS re-anchor, so it has no anchor yet.
-- **First full charge after install:** both packs should anchor (`est_soc` = BMS reading right
-  after, then falling ~2.5 Ah/day below the counter). 2012-B is only "full" to the estimator while
-  its taper reaches `TAPER_MIN_V` 13.90 V under 3 A; it read 13.95–13.96 V on 2026-11-17 and has been
-  falling ~10 mV a charge. If B stops anchoring, lower the threshold or anchor B off its partner.
-- **Second full charge:** the first learned rate. Check it against the SQL figure (counter at charge
-  start − (105 − Ah delivered), over the days between).
-- **The BMS's re-anchor overshoot:** the first full charge after 2026-11-25 is the second
-  measurement (October's was 7–11 Ah low). If it agrees, decide whether the estimate may read above
-  a freshly re-anchored BMS.
-- **Charge ETA:** decided 2026-11-26. An estimated pack's ETA is now the Ah still missing at the
-  live current plus 2.5 min, with no learned tail (`CLAUDE.md`, "Charge ETA on an estimated pack").
-  **Check at the next full charge of base 2012:** `eta_full_min` against the real time left, hourly
-  and in the last 30 min. Expect within ~10 min and a little long (the estimate ran ~1 Ah low in
-  the backtest). If it is not, look at the estimate's error at charge start before touching the 2.5.
-- **Counter ceiling:** 2026-11-26, base 2016's first charge froze the display at 57 % for six hours
-  (counter pinned at 120 Ah). Fixed the same day (`ChargeSeg.uncountedAh`). **Check at the next
-  charge of a spare** (base 2023, 99 % on the BMS at a real ~45 %): `est_soc` keeps
-  rising after `remaining_ah` reaches 120, and ends within a few points of 100 before the taper.
-- **2026-11-26, first full charge after install:** both packs anchored (B's taper reached
-  13.97–14.00 V under 3 A). Second re-anchor measurement: the BMS target was 7.8 Ah low on 2012-A
-  (18.0 against a true 25.8), in line with October. Decision: the estimate still never reads above
-  the BMS; a third low run decides (`docs/calibration-checkin-2026-11-26.md`).
-- **Watch 2012-B after that charge:** its counter ended at 94.76 Ah on a full pack, so the base
-  reads about 10 points low. It should recover within one or two full charges. If it does not,
-  decide whether a taper-ended charge may set the lower pack to full.
-- **2026-12-05, second full charge** (`docs/calibration-checkin-2026-12-05.md`):
-  - *Drain model:* real drift 2.93 Ah/day (A) and 2.61 (B) over 8.6 days against the seed 2.5. On
-    the drain alone A would have read 38 % at a true 35 %.
-  - *No rate was learned.* A time sync set the phone's clock back a few seconds at 08:59:55Z,
-    inside the charge; the frame after it read as a gap and invalidated the charge for both packs
-    (`ahPerDay` is still empty in the phone's store). Such steps show in prod as frames 0.85 s
-    apart, seven times from 2026-11-20 to 12-05. Fixed in `followCharge` (a step back of up to
-    `CHARGE_GAP_MS` no longer invalidates). **Check at the next full charge of base 2012** that
-    `est_remaining_ah` then falls below the counter at the learned rate, not 2.50 Ah/day.
-  - *Charge ETA:* 55–65 min long on A and 75–80 on B from plug-in to the last minutes, all of it
-    the estimate's 7–9 Ah error at the start (the formula fell minute for minute). In the last six
-    minutes it climbed to 148 / 199 min as the current fell. Fixed: capped at 18 min from 13.70 V.
-  - *Why the estimate was low:* A, a first voltage correction in the steep band on 12-01 (now needs
-    20 points there); B, its counter had been left at 94.76 Ah on a full pack.
-  - *Counter ceiling:* field-checked on 2012-A. Its counter pinned at 120 Ah at 11:13:27Z and the
-    estimate kept rising for the last 79 min. The spare-charge check above still stands.
-  - *2012-B recovered:* its counter ended at 117.23 Ah, correction 12.23 Ah, estimate 99 %.
-- **Installed 2026-12-05 16:15Z:** the three fixes from that charge (steep-band margin, ETA cap,
-  clock step). None is field-checked yet.
-- **Done when:** two full charges are in, the learned rate matches SQL within 0.5 Ah/day, and the
-  ETA decision is made.
+**SOC estimate: what the field checks left open.** Rewritten 2026-12-15. The standby drain is
+confirmed: both 2012 packs learned their rate at that charge, 2.83 (A) and 2.53 (B) Ah/day, equal to
+the SQL figure (`docs/calibration-checkin-2026-12-15.md`). So are the steep-band margin, the 13.70 V
+ETA cap and the low end of the rest-voltage table. Still open:
+- **An ETA that vanishes while charging.** `estimateChargeMinutes` returns null once the estimate
+  reaches full, so a pack whose estimate started high shows no time left for the rest of the charge
+  (2012-A, 2026-12-15: the last 20 min). Decide what it shows until the charge ends, and build it.
+- **Learned rate, second time:** at the next full charge of base 2012 the estimate at plug-in should
+  be within ~1.5 Ah on both packs, A included. Rate in use, from SQL:
+  `(remaining_ah − est_remaining_ah) / days since the charge end`, less any correction held.
+- **Clock step inside a charge** (fixed 2026-12-05, not yet seen in the field): frames ~0.85 s apart
+  during a charge mark one; the pack should still learn.
+- **Counter ceiling on a spare:** at the next charge of base 2023 (99 % on the BMS at a real ~45 %),
+  `est_soc` keeps rising after `remaining_ah` reaches 120 and ends within a few points of 100 before
+  the taper. Seen to work on base 2012 on 12-05 and 12-15.
+- **The BMS's re-anchor overshoot:** two measurements so far, 7–11 Ah low (October) and 7.8 Ah low
+  (2026-11-26). A third low run with more than 2 h of rest decides whether the estimate may read
+  above a freshly re-anchored BMS.
+- **Done when:** the vanishing ETA is fixed, one more base 2012 charge is scored and base 2023's
+  charge is checked.
 
 ## Daily-driver detection and the parked drain rate — installed 2026-12-06 00:37Z
 
@@ -207,6 +163,11 @@ SOC" in `CLAUDE.md`). Installed while both 2012 packs were mid BMS re-anchor, so
   shows a date about six months out and base 2023 one in early January 2027 on the phone's All
   Batteries list, the web fleet rail and the two desktop widgets, and that base 2012 shows none.
   At 2016's and 2023's next full charge the date should jump out again.
+  **In prod 2026-12-06…21:** base 2016 held 2027-05-21 (A) and 05-29 (B) without moving, base 2012
+  never carried a date, and the roster names 2012. Base 2023 went from 01-10 to 01-17 (A) and from
+  01-04 to 01-18 (B), later each time its voltage correction grew: its packs lose about 0.2 Ah/day
+  against the 0.4 seed, so its dates run early (the safe side). The screens themselves are still
+  to be looked at.
 - **Daily driver on the web (built 2026-12-06):** `GET /web/bases` should answer
   `"daily_driver": "2012"` once the new app has started. The switch on the web can only be seen
   with the real chair switch above.
