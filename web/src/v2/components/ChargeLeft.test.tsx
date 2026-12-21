@@ -16,7 +16,8 @@ const pack = (address: string, group: string, o: Partial<FleetItem> = {}): Fleet
 describe("ChargeLeft", () => {
   it("counts down to the anchored ready time and names the clock time", () => {
     const out = html(<ChargeLeft readyAtMs={NOW + 192 * MIN + 20_000} />);
-    expect(out).toMatch(/^≈ 3h 12m to full · ready by \d{1,2}:\d{2}/);
+    // With the weekday when it falls past midnight: NOW is the real clock, whenever the suite runs.
+    expect(out).toMatch(/^≈ 3h 12m to full · ready by ([A-Z][a-z]{2} )?\d{1,2}:\d{2}/);
   });
   it("short form for a table cell", () => {
     expect(html(<ChargeLeft readyAtMs={NOW + 45 * MIN + 20_000} short />)).toBe("≈ 45 min left");
