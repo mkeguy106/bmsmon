@@ -5,6 +5,7 @@
 // spares ready?" is exactly the question asked from away from home.
 import type { Base, BasePack } from "../fleet";
 import type { FleetItem } from "../../types";
+import { isFinishing } from "../../util";
 
 export interface RechargeRow {
   address: string;
@@ -18,16 +19,17 @@ export interface RechargeRow {
   readyAtMs: number;
 }
 
-/** Packs with a finite, positive ETA below 99% SOC; live rows first, then by ready time. */
+/** Live packs with an ETA, to the end of the charge (0 = finishing), and packs that went out of
+ *  range below 99% with one still ahead; live rows first, then by ready time. */
 export function rechargePlan(bases: readonly Base[]): RechargeRow[] {
   const rows: RechargeRow[] = [];
   for (const b of bases) {
     for (const p of b.packs) {
       const eta = p.item.eta_full_min;
-      if (eta == null || !Number.isFinite(eta) || eta <= 0) continue;
-      if ((p.item.soc ?? 100) >= 99) continue;
+      if (eta == null || !Number.isFinite(eta) || eta < 0 || p.item.soc == null) continue;
+      if (!p.connected && (eta === 0 || p.item.soc >= 99)) continue;
       rows.push({
-        address: p.item.address, label: `Base ${b.id} · ${p.letter}`, soc: p.item.soc ?? null,
+        address: p.item.address, label: `Base ${b.id} · ${p.letter}`, soc: p.item.soc,
         live: p.connected, tsMs: p.item.ts_ms, etaMin: eta, readyAtMs: p.item.ts_ms + eta * 60_000,
       });
     }
@@ -44,17 +46,12 @@ export function rechargePhase(r: RechargeRow, nowMs: number): RechargePhase {
   return nowMs < r.readyAtMs ? "due" : "past-due";
 }
 
-/** Minutes left until the anchored ready time, never below zero. */
-export function minutesLeft(r: RechargeRow, nowMs: number): number {
-  return Math.max(0, (r.readyAtMs - nowMs) / 60_000);
-}
-
 /** When a live pack with a usable ETA is expected full: its sample's time plus the ETA, never
  *  re-anchored to the clock. Null for a pack that is not reporting (its figure has stopped
- *  counting down) or carries no finite, positive ETA. */
+ *  counting down) or carries no ETA. A finishing pack (ETA 0) is ready at its own sample. */
 export function packReadyAtMs(p: Pick<BasePack, "item" | "connected">): number | null {
   const eta = p.item.eta_full_min;
-  if (!p.connected || eta == null || !Number.isFinite(eta) || eta <= 0) return null;
+  if (!p.connected || eta == null || !Number.isFinite(eta) || eta < 0) return null;
   return p.item.ts_ms + eta * 60_000;
 }
 
@@ -76,6 +73,16 @@ export function fmtLeft(min: number): string {
   const m = Math.max(0, Math.round(min));
   if (m < 60) return `${m} min`;
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+}
+
+/** Time left to an anchored ready time: "≈ 3h 12m to full · ready by 6:40 PM", "≈ 3h 12m left"
+ *  when [short], "finishing" in the last minute and once it has passed. A page clock ticking
+ *  every 30 s runs behind the newest sample, so a finishing pack's ready time can read up to
+ *  half a minute ahead: the minute covers it. */
+export function chargeLeftText(readyAtMs: number, nowMs: number, short = false): string {
+  const min = Math.max(0, (readyAtMs - nowMs) / 60_000);
+  if (isFinishing(min)) return "finishing";
+  return short ? `≈ ${fmtLeft(min)} left` : `≈ ${fmtLeft(min)} to full · ready by ${clockTime(readyAtMs, nowMs)}`;
 }
 
 /** A clock time, with the weekday when it is not today ("Tue 5:00 PM"). */

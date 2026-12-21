@@ -21,6 +21,17 @@ export function stableSet<T>(prev: Set<T>, next: Set<T>): Set<T> {
   return prev;
 }
 
+/** A time to full under a minute. The phone sends 0 while a pack is estimated full and its
+ *  charger still delivers; every display then says "finishing" instead of going blank. */
+export function isFinishing(min: number | null | undefined): min is number {
+  return min != null && Number.isFinite(min) && min >= 0 && min < 1;
+}
+
+/** "~2h 14m to full", or "finishing" under a minute. */
+export function etaToFull(min: number): string {
+  return isFinishing(min) ? "finishing" : `~${fmtEta(min)} to full`;
+}
+
 /** Compact "2h 14m" / "45m" for a minutes estimate (clamped at 0). */
 export function fmtEta(minutes: number): string {
   const t = Math.max(0, Math.round(minutes));

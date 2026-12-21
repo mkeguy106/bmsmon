@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FleetItem } from "../../types";
 import { groupBases } from "../fleet";
 import {
-  baseReadyAtMs, clockTime, fmtLeft, minutesLeft, packReadyAtMs, rechargePhase, rechargePlan,
+  baseReadyAtMs, chargeLeftText, clockTime, fmtLeft, packReadyAtMs, rechargePhase, rechargePlan,
   type RechargeRow,
   baseRechargeByMs, rechargeByLabel, rechargeDue,
 } from "./recharge";
@@ -33,12 +33,20 @@ describe("rechargePlan", () => {
     expect(rows.map((r) => [r.address, r.live])).toEqual([["16B", false]]);
   });
 
-  it("skips full packs and missing or garbage ETAs", () => {
+  it("keeps a live pack to the end of its charge, finishing included", () => {
+    const rows = plan([pack("1A", "1", { soc: 99, eta_full_min: 12 }), pack("2A", "2", { soc: 100, eta_full_min: 0 })]);
+    expect(rows.map((r) => [r.address, r.etaMin])).toEqual([["2A", 0], ["1A", 12]]);
+  });
+
+  it("drops an out-of-range pack last seen full or finishing", () => {
+    expect(plan([pack("1A", "1", { soc: 99 }), pack("2A", "2", { soc: 98, eta_full_min: 0 })], ["1A", "2A"])).toEqual([]);
+  });
+
+  it("skips packs that are not charging toward full and garbage ETAs", () => {
     expect(plan([
-      pack("1A", "1", { soc: 99 }),
       pack("2A", "2", { soc: null }),
       pack("3A", "3", { eta_full_min: null }),
-      pack("4A", "4", { eta_full_min: 0 }),
+      pack("4A", "4", { eta_full_min: -5 }),
       pack("5A", "5", { eta_full_min: Number.NaN }),
     ])).toEqual([]);
   });
@@ -60,14 +68,6 @@ describe("rechargePhase", () => {
     expect(rechargePhase(row({ readyAtMs: NOW + 1 }), NOW)).toBe("due");
     expect(rechargePhase(row({ readyAtMs: NOW }), NOW)).toBe("past-due");
     expect(rechargePhase(row({ readyAtMs: NOW - 5 * 3_600_000 }), NOW)).toBe("past-due");
-  });
-});
-
-describe("minutesLeft", () => {
-  it("counts down from the anchored ready time and never goes negative", () => {
-    expect(minutesLeft(row({ readyAtMs: NOW + 90 * MIN }), NOW)).toBe(90);
-    expect(minutesLeft(row({ readyAtMs: NOW + 90 * MIN }), NOW + 30 * MIN)).toBe(60);
-    expect(minutesLeft(row({ readyAtMs: NOW - MIN }), NOW)).toBe(0);
   });
 });
 
@@ -102,11 +102,28 @@ describe("packReadyAtMs / baseReadyAtMs", () => {
   });
 
   it("is null while no live pack carries a usable estimate", () => {
-    for (const eta of [null, 0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    for (const eta of [null, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
       const [b] = bases([pack("16A", "2016", { eta_full_min: eta })]);
       expect(b.status).toBe("charging");
       expect(baseReadyAtMs(b)).toBeNull();
     }
+  });
+});
+
+// 0 from the phone: estimated full, the charger still delivering.
+describe("a finishing pack", () => {
+  it("is ready at its sample, and the base waits for its slower pack", () => {
+    const fin = groupBases([pack("16A", "2016", { eta_full_min: 0 }), pack("16B", "2016", { eta_full_min: 9 })], new Set())[0];
+    expect(packReadyAtMs(fin.packs[0])).toBe(NOW - 10_000);
+    expect(baseReadyAtMs(fin)).toBe(NOW - 10_000 + 9 * MIN);
+    const both = groupBases([pack("16A", "2016", { eta_full_min: 0 }), pack("16B", "2016", { eta_full_min: 0 })], new Set())[0];
+    expect(chargeLeftText(baseReadyAtMs(both)!, NOW)).toBe("finishing");
+  });
+  it("reads finishing even when the page clock ticks up to 30 s behind the sample", () => {
+    expect(chargeLeftText(NOW + 30_000, NOW)).toBe("finishing");
+    expect(chargeLeftText(NOW + 30_000, NOW, true)).toBe("finishing");
+    expect(chargeLeftText(NOW + 9 * MIN, NOW, true)).toBe("≈ 9 min left");
+    expect(chargeLeftText(NOW + 9 * MIN, NOW)).toMatch(/^≈ 9 min to full · ready by /);
   });
 });
 

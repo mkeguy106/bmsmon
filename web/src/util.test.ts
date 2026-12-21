@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtEta, relAgo, stableSet } from "./util";
+import { etaToFull, fmtEta, isFinishing, relAgo, stableSet } from "./util";
 
 describe("relAgo", () => {
   const now = 1_000_000_000;
@@ -55,5 +55,17 @@ describe("fmtEta", () => {
     expect(fmtEta(134)).toBe("2h 14m");
     expect(fmtEta(45)).toBe("45m");
     expect(fmtEta(-3)).toBe("0m");
+  });
+});
+
+// The phone sends 0 while a pack is estimated full but its charger is still delivering.
+describe("isFinishing / etaToFull", () => {
+  it("is a finite figure under a minute", () => {
+    expect([0, 0.9].map(isFinishing)).toEqual([true, true]);
+    expect([1, 45, -5, NaN, Infinity, null, undefined].map(isFinishing)).toEqual(Array(7).fill(false));
+  });
+  it("reads finishing instead of ~0m to full", () => {
+    expect(etaToFull(0)).toBe("finishing");
+    expect(etaToFull(134)).toBe("~2h 14m to full");
   });
 });

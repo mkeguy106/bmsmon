@@ -21,8 +21,9 @@ describe("ChargeLeft", () => {
   it("short form for a table cell", () => {
     expect(html(<ChargeLeft readyAtMs={NOW + 45 * MIN + 20_000} short />)).toBe("≈ 45 min left");
   });
-  it("never goes below zero once the ready time has passed", () => {
-    expect(html(<ChargeLeft readyAtMs={NOW - 10 * MIN} short />)).toBe("≈ 0 min left");
+  it("reads finishing once the ready time has passed", () => {
+    expect(html(<ChargeLeft readyAtMs={NOW - 10 * MIN} short />)).toBe("finishing");
+    expect(html(<ChargeLeft readyAtMs={NOW - 10 * MIN} />)).toBe("finishing");
   });
 });
 
@@ -37,6 +38,12 @@ describe("CommandFleetRail", () => {
   });
   it("a base that is not charging says nothing about time to full", () => {
     const out = rail([pack("12A", "2012", { current_a: -4, eta_full_min: null })]);
+    expect(out).not.toContain("to full");
+  });
+  it("a base whose packs are estimated full but still charging is finishing", () => {
+    const out = rail([pack("16A", "2016", { soc: 100, eta_full_min: 0 }), pack("16B", "2016", { soc: 100, eta_full_min: 0 })]);
+    expect(out).toContain("CHARGING");
+    expect(out).toContain("finishing");
     expect(out).not.toContain("to full");
   });
   it("a charging base with no estimate yet says nothing either", () => {

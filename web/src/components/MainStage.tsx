@@ -4,7 +4,7 @@ import {
   OVERLAY_RANK, nextAckedKey, tempZone, worstOf, zoneColorVar, zoneLabel,
   type TempConfig, type TempEnvelope, type TempThresholds, type TempUnit, type Zone,
 } from "../temp";
-import { fmtEta } from "../util";
+import { etaToFull } from "../util";
 import { Ago } from "./Ago";
 import { Ring } from "./Ring";
 import { TempGauge } from "./TempGauge";
@@ -138,7 +138,7 @@ export function MainStage({ items, staleAddrs, thr, env, unit, config, pinned, o
                       </span>
                       {it.eta_full_min != null && (
                         <div className="mono" style={{ color: "var(--text2)", fontSize: 12, marginTop: 2 }}>
-                          ~{fmtEta(it.eta_full_min)} to full
+                          {etaToFull(it.eta_full_min)}
                         </div>
                       )}
                     </>

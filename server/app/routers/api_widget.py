@@ -57,8 +57,8 @@ PACK_FIELDS = (
 def _eta_full_min(packs: list[dict], status: str) -> float | None:
     """Minutes until a charging base is full: its slowest live pack, as baseView() in
     web/src/v2/model/baseView.ts. None unless the base is charging, and None while no live
-    pack carries the phone's estimate. A pack that stopped reporting is left out: its last
-    figure is no longer counting down."""
+    pack carries the phone's estimate (0 is a figure: finishing). A pack that stopped
+    reporting is left out: its last figure is no longer counting down."""
     if status != "charging":
         return None
     etas = [p["eta_full_min"] for p in packs

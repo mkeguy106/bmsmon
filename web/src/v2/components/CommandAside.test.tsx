@@ -26,6 +26,11 @@ describe("CommandAside recharge plan for a spare that is not live", () => {
     expect(html).toContain("est. full");
     expect(html).not.toContain("due full");
   });
+  it("a live pack estimated full but still charging is finishing", () => {
+    const html = render([], [spare("A", { ts_ms: NOW, soc: 100, eta_full_min: 0 })]);
+    expect(html).toContain("finishing");
+    expect(html).not.toContain("to full");
+  });
   it("a live charging pack still counts down", () => {
     const html = render([], [spare("A", { ts_ms: NOW })]);
     expect(html).toContain("to full · ready by");
