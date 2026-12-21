@@ -8,7 +8,7 @@ import type { TrackPoint } from "../track";
 import { socColor } from "../colors";
 import { Ago } from "../../components/Ago";
 import {
-  clockTime, fmtLeft, minutesLeft, rechargePhase, rechargePlan, type RechargeRow,
+  chargeLeftText, clockTime, rechargePhase, rechargePlan, type RechargeRow,
 } from "../model/recharge";
 
 /** One recharge-plan row: live rows count down to their anchored ready time; a pack that is
@@ -27,7 +27,7 @@ function RechargeLine({ row, now }: { row: RechargeRow; now: number }) {
       <Bar frac={(row.soc ?? 0) / 100} color={socColor(row.soc, row.live)} />
       <div className="mono" style={{ fontSize: 11, color: "var(--text-4)" }}>
         {phase === "charging"
-          ? <>≈ {fmtLeft(minutesLeft(row, now))} to full · ready by {clockTime(row.readyAtMs, now)}</>
+          ? chargeLeftText(row.readyAtMs, now)
           : <>last seen <Ago tsMs={row.tsMs} /> · est. full {clockTime(row.readyAtMs, now)}</>}
       </div>
     </div>

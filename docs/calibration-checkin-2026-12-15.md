@@ -67,5 +67,6 @@ Pack temperature 23–27 °C. Three BLE flaps of about 10 s or less.
 - `STEEP_FIRST_MARGIN_PTS` 20, `KNEE_CAP_MIN` 18 and `TAPER_EXTRA_MIN` 2.5 unchanged.
 - `SEED_DRAIN_AH_PER_DAY` unchanged at 2.5. Four measured intervals now read 2.53–2.93, so the
   seed runs slightly slow, but both daily-driver packs have learned their own rate.
-- The vanishing ETA (finding 8) is open in `docs/checkins/NEXT.md`.
+- The vanishing ETA (finding 8): built on 2026-12-21 as "finishing" until the charger stops; the
+  field check is in `docs/checkins/NEXT.md`.
 - No re-anchor measurement: the rest was 63 min and the BMS re-anchors after about 2 h.

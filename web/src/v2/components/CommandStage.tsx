@@ -10,6 +10,7 @@ import { sohColor } from "../colors";
 import { fmtDist, type DistUnit } from "../../units";
 import { floorBand } from "../../range";
 import { bmsLabel, socLabel } from "../../estimate";
+import { isFinishing } from "../../util";
 
 const STATUS_COLOR: Record<BaseStatus, string> = {
   "in-use": "var(--ok)", charging: "var(--warn)", backup: "var(--ok)",
@@ -36,6 +37,7 @@ export function fmtTemp(c: number | null | undefined, tempF: boolean): string {
   return `${v.toFixed(1)}°${tempF ? "F" : "C"}`;
 }
 function fmtEta(min: number | null | undefined): string {
+  if (isFinishing(min)) return "finishing";
   if (min == null || !Number.isFinite(min) || min <= 0) return "—";
   const m = Math.round(min);
   if (m < 60) return `${m} min`;

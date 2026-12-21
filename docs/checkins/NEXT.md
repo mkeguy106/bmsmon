@@ -129,9 +129,9 @@ is parsed on the phone but is not in Room or the upload, so a re-anchor shows in
 confirmed: both 2012 packs learned their rate at that charge, 2.83 (A) and 2.53 (B) Ah/day, equal to
 the SQL figure (`docs/calibration-checkin-2026-12-15.md`). So are the steep-band margin, the 13.70 V
 ETA cap and the low end of the rest-voltage table. Still open:
-- **An ETA that vanishes while charging.** `estimateChargeMinutes` returns null once the estimate
-  reaches full, so a pack whose estimate started high shows no time left for the rest of the charge
-  (2012-A, 2026-12-15: the last 20 min). Decide what it shows until the charge ends, and build it.
+- **"finishing" at the end of a charge** (built 2026-12-21, not yet installed or seen in the
+  field): once the estimate reaches full, `eta_full_min` is 0 until the charger stops, and the
+  phone, web and widget say "finishing". Check it at the next charge whose estimate starts high.
 - **Learned rate, second time:** at the next full charge of base 2012 the estimate at plug-in should
   be within ~1.5 Ah on both packs, A included. Rate in use, from SQL:
   `(remaining_ah − est_remaining_ah) / days since the charge end`, less any correction held.
@@ -143,7 +143,7 @@ ETA cap and the low end of the rest-voltage table. Still open:
 - **The BMS's re-anchor overshoot:** two measurements so far, 7–11 Ah low (October) and 7.8 Ah low
   (2026-11-26). A third low run with more than 2 h of rest decides whether the estimate may read
   above a freshly re-anchored BMS.
-- **Done when:** the vanishing ETA is fixed, one more base 2012 charge is scored and base 2023's
+- **Done when:** "finishing" has been seen on a real charge, one more base 2012 charge is scored and base 2023's
   charge is checked.
 
 ## Daily-driver detection and the parked drain rate — installed 2026-12-06 00:37Z

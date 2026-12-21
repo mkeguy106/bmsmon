@@ -5,6 +5,7 @@ export interface Sample {
   cycles?: number | null; regen?: boolean; link_event?: string | null;
   full_charge_ah?: number | null; remaining_ah?: number | null;
   lat?: number | null; lon?: number | null; gps_accuracy_m?: number | null;
+  /** Minutes to full; 0 = estimated full, the charger still delivering ("finishing"). */
   eta_full_min?: number | null;
   cell_min_v?: number | null; cell_max_v?: number | null; mosfet_temp_c?: number | null;
   cells?: number[] | null;

@@ -198,6 +198,15 @@ async def test_charging_base_carries_time_to_full(app, client):
     assert g["eta_full_min"] == 201.0
 
 
+async def test_a_finishing_base_sends_zero_not_null(app, client):
+    # 0 = estimated full, the charger still delivering. Null would read as "no figure".
+    key = await _charging_base(
+        app, {"current_a": 7.9, "eta_full_min": 0.0}, {"current_a": 7.9, "eta_full_min": 0.0})
+    g = (await client.get("/api/v1/groups", headers={HDR: key})).json()["groups"][0]
+    assert g["status"] == "charging"
+    assert g["eta_full_min"] == 0.0
+
+
 async def test_time_to_full_ignores_a_pack_that_stopped_reporting(app, client):
     key = await _charging_base(
         app, {"current_a": 8.3, "eta_full_min": 187.5},

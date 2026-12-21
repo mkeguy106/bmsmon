@@ -121,6 +121,15 @@ describe("baseView range", () => {
     expect(v.range).toEqual({ kind: "charging", etaFullMin: 120, partial: null });
   });
 
+  it("keeps a finishing pack's 0, and waits for a slower one", () => {
+    const eta = (a: number | null, b: number | null) =>
+      baseView(base({ current_a: 8, eta_full_min: a }, { current_a: 8, eta_full_min: b }), ctx()).etaFullMin;
+    expect(eta(0, 0)).toBe(0);
+    expect(eta(0, 9)).toBe(9);
+    expect(eta(null, 0)).toBe(0);
+    expect(eta(-5, null)).toBeNull();
+  });
+
   // Task 5 carry: a pack that is not live has no time to full in the figure, so the base may
   // be ready later than shown. The view names it, never posing as the whole base's ETA.
   it("flags a charging ETA as partial while a pack is not live", () => {

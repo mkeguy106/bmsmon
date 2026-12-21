@@ -42,8 +42,16 @@ const val KNEE_MIN_V = 13.70f
 const val KNEE_CAP_MIN = 18f
 
 /**
- * Estimated minutes to reach [TARGET_SOC] (100%), or null when no estimate applies (not steadily
- * charging, regen burst, already full, or implausible/unknown inputs). [remainingAh] is the BMS
+ * The estimate has reached full but the charger is still delivering: no minutes to give, and not
+ * "no estimate" either. An estimated pack's real figure is never below [TAPER_EXTRA_MIN]. It is
+ * uploaded as `eta_full_min = 0`, and every display shows a figure under a minute as "finishing".
+ */
+const val ETA_FINISHING = 0f
+
+/**
+ * Estimated minutes to reach [TARGET_SOC] (100%), [ETA_FINISHING] at full while the charger still
+ * delivers, or null when no estimate applies (not steadily charging, regen burst, or
+ * implausible/unknown inputs). [remainingAh] is the BMS
  * remaining capacity, [tailMin] the learned per-pack 98->100 duration.
  *
  * [estimated]: [soc] and [remainingAh] are our estimate, not the BMS's counter. The estimate is in
@@ -69,7 +77,8 @@ fun estimateChargeMinutes(
     if (estimated) {
         // By Ah, not by the rounded SOC: 99.6 % shows as 100 with minutes still to go.
         val toGoAh = fullChargeAh - remainingAh
-        if (fullChargeAh <= 0f || soc < 0f || toGoAh <= 0f || currentA < MIN_CHARGE_CURRENT_A) return null
+        if (fullChargeAh <= 0f || soc < 0f || currentA < MIN_CHARGE_CURRENT_A) return null
+        if (toGoAh <= 0f) return ETA_FINISHING
         val minutes = toGoAh / currentA * 60f + TAPER_EXTRA_MIN
         val cap = when {
             voltageV == null -> null
@@ -79,7 +88,8 @@ fun estimateChargeMinutes(
         }
         return if (cap != null) minOf(minutes, cap) else minutes
     }
-    if (fullChargeAh <= 0f || soc < 0f || soc >= TARGET_SOC) return null
+    if (fullChargeAh <= 0f || soc < 0f) return null
+    if (soc >= TARGET_SOC) return if (currentA < MIN_CHARGE_CURRENT_A) null else ETA_FINISHING
     val tail = tailMin.coerceAtLeast(0f)
     if (soc >= TAIL_START_SOC) {
         val frac = ((TARGET_SOC - soc) / (TARGET_SOC - TAIL_START_SOC)).coerceIn(0f, 1f)
@@ -91,6 +101,10 @@ fun estimateChargeMinutes(
     val bulkMin = bulkAh / currentA * 60f
     return bulkMin + tail
 }
+
+/** The stage's line for a time to full: "~2h 14m to full", or "finishing" under a minute. */
+fun chargeEtaText(minutes: Float): String =
+    if (minutes < 1f) "finishing" else "~${formatEtaMinutes(minutes)} to full"
 
 /** Compact "2h 14m" / "45m" for a minutes estimate (clamped at 0). */
 fun formatEtaMinutes(minutes: Float): String {

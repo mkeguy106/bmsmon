@@ -1,6 +1,8 @@
 package dev.joely.bmsmon
 
 import dev.joely.bmsmon.model.BatteryState
+import dev.joely.bmsmon.model.ETA_FINISHING
+import dev.joely.bmsmon.model.chargeEtaText
 import dev.joely.bmsmon.model.estimateChargeMinutes
 import dev.joely.bmsmon.model.formatEtaMinutes
 import org.junit.Assert.assertEquals
@@ -32,8 +34,11 @@ class ChargeEstimateTest {
         assertNull(estimateChargeMinutes(charging, 80f, 8f, 105f, 84f, regen = true, tailMin = 45f))
     }
 
-    @Test fun nullAtOrAboveFull() {
-        assertNull(estimateChargeMinutes(charging, 100f, 8f, 105f, 105f, false, 45f))
+    @Test fun aFullCounterStillChargingIsFinishing() {
+        // The counter runs on past full (111-113 Ah) while the charger is still delivering.
+        assertEquals(ETA_FINISHING, estimateChargeMinutes(charging, 100f, 8f, 105f, 112f, false, 45f))
+        assertNull(estimateChargeMinutes(charging, 100f, 0f, 105f, 105f, false, 45f))
+        assertNull(estimateChargeMinutes(BatteryState.Idle, 100f, 0f, 105f, 105f, false, 45f))
     }
 
     @Test fun nullWhenBulkHasNoCurrent() {
@@ -67,8 +72,28 @@ class ChargeEstimateTest {
         assertEquals(5.5f, m, 0.1f)
     }
 
-    @Test fun anEstimatedPackAtFullHasNoEta() {
-        assertNull(estimateChargeMinutes(charging, 100f, 8f, 105f, 105f, false, 70f, estimated = true))
+    // Base 2012, prod, 2026-12-15: 2012-A's estimate started 3.2 Ah high, reached full 20 min
+    // before the charger stopped, and the time left went blank while it was still charging.
+    @Test fun anEstimatedPackAtFullButStillChargingIsFinishing() {
+        assertEquals(ETA_FINISHING,
+            estimateChargeMinutes(charging, 100f, 8f, 105f, 105f, false, 70f, estimated = true, voltageV = 13.6f))
+        // On the taper too, down to the last measurable current.
+        assertEquals(ETA_FINISHING,
+            estimateChargeMinutes(charging, 100f, 1.1f, 105f, 105f, false, 70f, estimated = true, voltageV = 14.3f))
+    }
+
+    @Test fun anEstimatedPackAtFullIsNotFinishingOnceTheChargerStops() {
+        assertNull(estimateChargeMinutes(charging, 100f, 0f, 105f, 105f, false, 70f, estimated = true))
+        assertNull(estimateChargeMinutes(BatteryState.Idle, 100f, 0f, 105f, 105f, false, 70f, estimated = true))
+        assertNull(estimateChargeMinutes(charging, 100f, 8f, 105f, 105f, regen = true, tailMin = 70f, estimated = true))
+        assertNull(estimateChargeMinutes(charging, 100f, 8f, 0f, 0f, false, 70f, estimated = true))
+    }
+
+    @Test fun theStageLineReadsFinishingUnderAMinute() {
+        assertEquals("finishing", chargeEtaText(ETA_FINISHING))
+        assertEquals("finishing", chargeEtaText(0.9f))
+        assertEquals("~1m to full", chargeEtaText(1f))
+        assertEquals("~2h 14m to full", chargeEtaText(134f))
     }
 
     @Test fun anEstimatedPackOnTheTaperIsMinutesFromDone() {

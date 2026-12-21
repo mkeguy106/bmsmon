@@ -110,6 +110,14 @@ describe("Command while charging", () => {
     expect(html).not.toContain("partial");
   });
 
+  it("the stage reads finishing while both packs are estimated full and still charging", () => {
+    const o = { current_a: 8, power_w: 110, eta_full_min: 0 };
+    const b = groupBases([item("A", o), item("B", o)], new Set())[0];
+    const html = stageHtml(b, baseView(b, { rangeParams: new Map(), tempConfig: null }));
+    expect(html).toContain("TIME TO FULL");
+    expect(html).toContain("finishing");
+  });
+
   // Task 5 carry: a stale pack's own time to full is not in the figure.
   it("flags the time to full as partial while a pack is not live", () => {
     const b = groupBases([item("A", { current_a: 8, power_w: 110, eta_full_min: 90 }),

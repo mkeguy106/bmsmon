@@ -1164,9 +1164,10 @@ JVM-tested module `model/SocEstimate.kt` (no Android imports, no clock); the eng
     any current (2026-12-05: over 34 taper-ended charges the end came 9.1–17.3 min after the first
     frame at 13.70 V; without it an estimate 8–10 Ah low read 148 and 199 min with 3 min left as the
     current fell). The figure is only as good as the estimate: that night it ran 55–80 min long from
-    plug-in because the estimate started 7–9 Ah low. An estimate that starts high reaches full early,
-    and the ETA is then null while the pack still charges (2012-A, the last 20 min on 2026-12-15;
-    open in `docs/checkins/NEXT.md`). Basis, 30 full charges of both 2012 packs 2026-09…11: the
+    plug-in because the estimate started 7–9 Ah low. An estimate that starts high reaches full early
+    (2012-A, the last 20 min on 2026-12-15); from then until the charger stops the ETA is
+    `ETA_FINISHING`, **0, never null** (null means "no estimate"; a counter at 100 % that is still
+    charging gives 0 too), and every display shows a figure under 1 min as "finishing". Basis, 30 full charges of both 2012 packs 2026-09…11: the
     last 10.5 Ah took 80.2–84.3 min against 78.3–80.8 at the bulk current, the last 2.1 Ah 17.6–20.0
     against 15.6–16.2. The learned tail (~70 min) is the time the raw counter spends above 98 %
     while the charger puts the drift back; added to an estimate that already counts the drift it
@@ -2071,7 +2072,9 @@ range card and the Journey efficiency card show about the staged base:
   and, on Fleet Health, each charging pack's row and the hero card's heading (`ChargeLeft`, counting
   down to `packReadyAtMs` / `baseReadyAtMs` in `model/recharge.ts`: a live pack's sample time plus
   its `eta_full_min`; a base is ready when its slower live pack is, and only while its status is
-  charging).
+  charging). Under a minute (0 from the phone, or a ready time that has passed) all of them read
+  "finishing" (`isFinishing`, `web/src/util.ts`); the minute also covers the page clock, which
+  ticks every 30 s and so runs behind the newest sample.
 - The recharge plan (`model/recharge.ts`) anchors each "ready by" to its sample's `ts_ms`. It keeps
   a charging spare that went out of range, muted, as "last seen … · est. full …", never implying it
   is full.
@@ -2312,7 +2315,8 @@ Security model (`server/app/auth/api_key.py`), mirroring the share-token one:
 **Time to full (2026-11-26).** Each pack carries the phone's `eta_full_min` (minutes, null unless it
 is charging), and each group an `eta_full_min` of its own: the largest among its live packs, and
 null unless the group's status is `charging` (`_eta_full_min()`, the same rule as the WebUI's
-`baseReadyAtMs`). The desktop widget prints it after the status ("CHARGING · 3h 12m"). A pack that
+`baseReadyAtMs`). The desktop widget prints it after the status ("CHARGING · 3h 12m"). 0 means estimated full with the charger still delivering ("CHARGING ·
+finishing"), not a missing figure. A pack that
 stopped reporting keeps its own last figure but is left out of the group's.
 
 **Staleness and the status ladder are evaluated server-side** (`STALE_MS = 90_000`,

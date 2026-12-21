@@ -132,7 +132,7 @@ export function baseView(base: Base, inputs: BaseViewInputs): BaseView {
           : "idle";
   const etaFullMin = livePacks.reduce<number | null>((mx, p) => {
     const e = p.item.eta_full_min;
-    return e != null && Number.isFinite(e) && e > 0 ? Math.max(mx ?? 0, e) : mx;
+    return e != null && Number.isFinite(e) && e >= 0 ? Math.max(mx ?? 0, e) : mx;
   }, null);
 
   // The weaker pack over EVERY pack, or no bound at all when any pack has no usable capacity.

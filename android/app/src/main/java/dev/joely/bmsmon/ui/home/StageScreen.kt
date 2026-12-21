@@ -41,6 +41,7 @@ import dev.joely.bmsmon.model.AlertConfig
 import dev.joely.bmsmon.model.BatteryState
 import dev.joely.bmsmon.model.GaugeSide
 import dev.joely.bmsmon.model.StageItem
+import dev.joely.bmsmon.model.chargeEtaText
 import dev.joely.bmsmon.model.Telemetry
 import dev.joely.bmsmon.model.TempEnvelope
 import dev.joely.bmsmon.model.TempRank
@@ -48,7 +49,6 @@ import dev.joely.bmsmon.model.TempThresholds
 import dev.joely.bmsmon.model.TempUnit
 import dev.joely.bmsmon.model.cToF
 import dev.joely.bmsmon.model.formatAge
-import dev.joely.bmsmon.model.formatEtaMinutes
 import dev.joely.bmsmon.model.formatTemp
 import dev.joely.bmsmon.model.stageRangeLine
 import dev.joely.bmsmon.model.tempZone
@@ -299,7 +299,7 @@ private fun StageRingBox(item: StageItem, c: dev.joely.bmsmon.ui.theme.BmColors,
                     )
                     item.etaFullMin?.let { eta ->
                         Text(
-                            "~${formatEtaMinutes(eta)} to full",
+                            chargeEtaText(eta),
                             color = c.text2,
                             fontFamily = MonoFont,
                             fontSize = 12.sp,
