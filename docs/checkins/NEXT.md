@@ -129,8 +129,8 @@ is parsed on the phone but is not in Room or the upload, so a re-anchor shows in
 confirmed: both 2012 packs learned their rate at that charge, 2.83 (A) and 2.53 (B) Ah/day, equal to
 the SQL figure (`docs/calibration-checkin-2026-12-15.md`). So are the steep-band margin, the 13.70 V
 ETA cap and the low end of the rest-voltage table. Still open:
-- **"finishing" at the end of a charge** (built 2026-12-21, not yet installed or seen in the
-  field): once the estimate reaches full, `eta_full_min` is 0 until the charger stops, and the
+- **"finishing" at the end of a charge** (live since 2026-12-22 00:05Z, not yet seen on a
+  real charge): once the estimate reaches full, `eta_full_min` is 0 until the charger stops, and the
   phone, web and widget say "finishing". Check it at the next charge whose estimate starts high.
 - **Learned rate, second time:** at the next full charge of base 2012 the estimate at plug-in should
   be within ~1.5 Ah on both packs, A included. Rate in use, from SQL:
